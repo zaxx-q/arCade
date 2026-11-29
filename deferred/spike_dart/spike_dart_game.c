@@ -88,6 +88,7 @@ static GameResult play(const GameContext *ctx) {
                                        "Never throw while a stuck",     "spike is passing straight",
                                        "below the target: if the two",  "spikes touch, you lose."};
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* any tap is the throw: no stick or buttons over the field */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

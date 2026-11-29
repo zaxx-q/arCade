@@ -83,6 +83,7 @@ static GameResult play(const GameContext *ctx) {
                                        "When the block lands the",    "colours must be the same.",
                                        "Every match is +1 and",       "the block falls faster."};
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* any tap is the press: no stick or buttons over the field */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

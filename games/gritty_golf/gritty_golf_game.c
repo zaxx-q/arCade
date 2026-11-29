@@ -30,6 +30,8 @@ static GameResult play(const GameContext *ctx) {
     }
 
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(
+        TOUCH_SCHEME_POINTER); /* taps aim and shoot, and the panel buttons sit where a stick would */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

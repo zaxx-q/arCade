@@ -119,7 +119,7 @@ Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 | Fase | Isi | Ukuran | Uji di HP |
 |------|-----|--------|-----------|
 | 2 | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat) | selesai | ya |
-| 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa | S | cepat |
+| 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai) | selesai | cepat |
 | 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | M | ya |
 | 5 | Leaderboard online (libcurl + mbedTLS) | M | ya |
 | 3b | Tombol pintas di layar ("soft key") untuk R, P, U, C dan sejenisnya | M | ya |
@@ -135,14 +135,14 @@ Hasil membaca kode dan melihat tangkapan layar dengan `ARCADE_TOUCH_UI=1`; **bel
 | Game | Cara main | Skema | Pekerjaan |
 |------|-----------|-------|-----------|
 | beat_dodge | lane | `LEFT_RIGHT` + `POINTER` untuk pilih lagu | selesai |
-| different_color | ketuk kotak | `POINTER` | S: satu baris |
-| gritty_golf | ketuk di mana saja; tombol L/R/P ada di panel kanan | `POINTER` | S: lingkaran kontrol sekarang menutupi tombol panel "restart" dan "finish" |
-| loop_lap | tombol BRAKE/GO di layar; P = jeda | `POINTER` + soft key P | S/M |
-| absorb_grow, echo_maze, time_shooter | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter) | `STICK` (bawaan) | hanya diperiksa |
+| different_color | ketuk kotak | `POINTER` | selesai |
+| gritty_golf | ketuk di mana saja; tombol L/R/P ada di panel kanan | `POINTER` | selesai (lingkaran kontrol tidak lagi menutupi tombol panel "restart" dan "finish") |
+| loop_lap | tahan jari di sisi kiri/kanan = BRAKE/GO; P = jeda | `POINTER` (+ soft key P di fase 3b) | selesai; jeda menunggu 3b |
+| absorb_grow, echo_maze, time_shooter | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter) | `STICK` (bawaan) | diperiksa lewat tangkapan layar: tidak perlu diubah |
 | ghost_loop | stik + aksi; R, U, C untuk ulang/batal/hapus | `STICK` + soft key R U C | M |
 | laser_mirrors | ketuk cermin; R = reset | `POINTER` + soft key R | M: petak di kiri bawah tertutup stik |
-| bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | S |
-| master_juggler | geser jari = gerakkan trampolin | `POINTER` (atau bawaan) | S: pilihan level lewat Up/Down perlu dicek |
+| bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | selesai |
+| master_juggler | geser jari = gerakkan trampolin | `STICK` (bawaan) | diperiksa: tetap bawaan, karena pilihan level awal memakai Up/Down yang hanya ada di stik; jari lain tetap menggerakkan trampolin lewat penunjuk |
 | post_it | miring dengan mouse; klik = jeda | bawaan (stik = miring, ketuk = jeda) | M: perlu keputusan |
 | sandbox | palet ketuk; klik kanan, roda, +/-, T X C R Spasi | `POINTER` + baris soft key | M |
 | synthwave_city | terbang bebas: WASD+QE, shift, seret = lihat, roda, banyak huruf | dua stik + tombol | L (setelah fase 4) |

@@ -114,6 +114,7 @@ static GameResult play(const GameContext *ctx) {
                                        "Wrong cell: game over.",
                                        "30 s per board after the first."};
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* a tap on a cell: no stick or buttons over the boards */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
