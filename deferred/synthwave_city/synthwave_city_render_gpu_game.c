@@ -71,9 +71,12 @@ static void scene_size(const SwcQuality *q, int *w, int *h) {
                             G.scale.scale, w, h);
 }
 
+/* The renderer needs OpenGL 3.3 (a computer) or OpenGL ES 3.0 (Android): HDR float targets, multisampled
+ * renderbuffers, instancing and vertex arrays are all core in both. raylib's OpenGL 2.1 and ES 2.0 builds
+ * have none of that and use the CPU renderer. */
 bool swc_gpu_available(void) {
     int v = rlGetVersion();
-    return v == RL_OPENGL_33 || v == RL_OPENGL_43;
+    return v == RL_OPENGL_33 || v == RL_OPENGL_43 || v == RL_OPENGL_ES_30;
 }
 
 bool swc_gpu_init(void) {

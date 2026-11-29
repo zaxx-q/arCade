@@ -421,6 +421,14 @@ static void test_a_lower_tier_never_draws_more_than_a_higher_one(void) {
     CHECK(lit_at[SWC_TIER_LOW] < lit_at[SWC_TIER_MEDIUM] && lit_at[SWC_TIER_MEDIUM] < lit_at[SWC_TIER_HIGH]);
 }
 
+static void test_a_phone_starts_one_tier_lower(void) {
+    CHECK(swc_default_tier(false) == SWC_TIER_HIGH);
+    CHECK(swc_default_tier(true) == SWC_TIER_MEDIUM);
+    CHECK(swc_quality(swc_default_tier(true))->msaa == 0); /* what makes it lighter: no multisampling... */
+    CHECK(swc_quality(swc_default_tier(true))->density <
+          swc_quality(swc_default_tier(false))->density); /* ...and a lighter crowd */
+}
+
 int main(void) {
     RUN(test_the_tiers_hold_the_web_versions_numbers);
     RUN(test_the_q_key_cycles_down_and_wraps);
@@ -438,5 +446,6 @@ int main(void) {
     RUN(test_a_new_tier_starts_at_its_best_scale);
     RUN(test_the_packs_match_the_web_version_at_the_tier_densities);
     RUN(test_a_lower_tier_never_draws_more_than_a_higher_one);
+    RUN(test_a_phone_starts_one_tier_lower);
     return TEST_SUMMARY();
 }

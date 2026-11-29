@@ -120,7 +120,7 @@ Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 |------|-----|--------|-----------|
 | 2 | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat) | selesai | ya |
 | 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai) | selesai | cepat |
-| 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | M | ya |
+| 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | selesai, belum diuji di HP | ya |
 | 5 | Leaderboard online (libcurl + mbedTLS) | M | ya |
 | 3b | Tombol pintas di layar ("soft key") untuk R, P, U, C dan sejenisnya | M | ya |
 | 3c | Sandbox | M | ya |
@@ -153,22 +153,21 @@ Catatan alat: pemeriksaan "jari skrip" di `arCade --smoke all` hanya berjalan di
 
 ## Synthwave City (renderer GPU) di Android
 
-**Tidak mustahil.** Hari ini Android memakai renderer CPU karena `swc_gpu_available()` hanya menerima OpenGL 3.3/4.3 desktop dan raylib di Android adalah OpenGL ES 2.0. Di HP, hub (yang memakai kota sebagai latar) dan game ini jadi memakai renderer CPU, yang jauh kurang kaya dan lebih berat (di satu core server 2,3 GHz: sekitar 54 ms per bingkai; di HP belum diukur).
+**Sudah dikerjakan (fase 4), belum diuji di HP.** Sebelumnya Android memakai renderer CPU karena `swc_gpu_available()` hanya menerima OpenGL 3.3/4.3 desktop dan raylib di Android adalah OpenGL ES 2.0; hub (yang memakai kota sebagai latar) dan game ini jadi lebih kasar dan lebih berat (di satu core server 2,3 GHz: sekitar 54 ms per bingkai; di HP belum diukur). Sekarang Android memakai **OpenGL ES 3.0**:
 
-Percobaan (di luar repo, di Linux dengan Mesa): raylib dibangun sebagai **OpenGL ES 3.0** (`-DOPENGL_VERSION="ES 3.0"`), dengan hanya dua perubahan: `swc_gpu_available()` menerima `RL_OPENGL_ES_30`, dan baris `#version 330 core` pada shader diganti `#version 300 es` ditambah `precision highp float; precision highp int; precision highp sampler2D;`.
+- `cmake/ArcadeRaylib.cmake`: untuk Android raylib dibangun dengan `OPENGL_VERSION "ES 3.0"` dan `libGLESv3` ditautkan (stub `libGLESv2.so` NDK hanya mendeklarasikan fungsi ES 2.0: VAO, instancing, renderbuffer MSAA, blit ada di `libGLESv3.so`).
+- `cmake/ArcadeRaylibAndroidPatch.cmake`: raylib 6.2 membuat konteks EGL dengan `EGL_CONTEXT_CLIENT_VERSION` 2 yang ditulis tetap walau dibangun untuk ES 3.0 (spesifikasi EGL mengizinkan konteks 3.x untuk permintaan 2, tidak menjaminnya). Skrip itu mengganti satu baris itu menjadi "3 bila raylib dibangun untuk ES 3.0", dijalankan sekali tepat setelah raylib diambil (aman dijalankan ulang, dan berhenti dengan galat bila baris upstream berubah, bukan membangun diam-diam dengan konteks yang salah). Ini cara yang sama dengan `PATCH_COMMAND` tetapi tetap bekerja bila `FETCHCONTENT_SOURCE_DIR_RAYLIB` dipakai.
+- Manifest `glEsVersion` `0x00030000`; `tools/verify_apk.sh` memeriksa `uses-gl-es: '0x30000'` (ada uji negatif untuk APK yang hanya ES 2).
+- `deferred/synthwave_city/swc_glsl.[ch]` (murni, diuji `tests/test_swc_glsl.c`): shader tetap ditulis sekali sebagai GLSL 3.30; di konteks ES 3.0 baris `#version 330 core` diganti `#version 300 es` ditambah `precision highp float; precision highp int; precision highp sampler2D;` saat program dibangun (`swc_prog_build`). `swc_gpu_available()` kini juga menerima `RL_OPENGL_ES_30`.
+- Tingkat kualitas bawaan di layar sentuh adalah **"medium"** (`swc_default_tier()`: tanpa MSAA, kerumunan lebih ringan, rasio piksel maksimum 1,5), untuk game maupun latar hub; di komputer tetap "high". Skala adaptif hanya menukar resolusi, bukan MSAA atau kepadatan, jadi bawaan HP sengaja satu tingkat lebih rendah sampai ada pengukuran. Tombol V di game tetap mengganti tingkat.
 
-- Hasil: HUD menampilkan "GPU HIGH, MSAA 4x"; bingkai yang sama dengan GL 3.3 (selisih terbesar 2/255 pada 0,06% piksel).
-- Biner ES 3.0 memakai EGL (bukan GLX) dan raylib dikompilasi dengan `GRAPHICS_API_OPENGL_ES3`; konteks ES menolak `#version 330`, jadi shader hasil konversi benar-benar dikompilasi dan ditautkan oleh driver ES.
-- Semua 27 program shader (54 tahap) valid sebagai GLSL ES 3.00 (`glslangValidator`; kontrol negatif: `float x = 1;` ditolak). Varying terbanyak 14 dari minimum 15 vektor yang dijamin ES 3.0. Shader aslinya memang berasal dari versi web (WebGL2).
-- Seluruh `--smoke all` di build ES 3.0: 35 dari 36 lulus; satu sisanya adalah pemeriksaan jari skrip yang hanya berjalan di build headless (lihat catatan di atas), tidak berkaitan dengan ES.
+Cara memeriksanya tanpa HP: `bash tools/check_es3.sh` membangun arCade terhadap raylib "ES 3.0" di desktop (EGL lewat Mesa, di bawah Xvfb bila tidak ada layar) dan menjalankan `--smoke synthwave_city` di tingkat bawaan HP; semua 27 program shader dikompilasi oleh driver ES 3.0 sungguhan dan target render dibuat; peringatan `SWC:` apa pun menggagalkan pemeriksaan (kontrol negatif: tanpa konversi versi, pemeriksaan gagal). CI menjalankannya sebagai job `gles3` (belum wajib). Hasil lokal: "GPU HIGH, MSAA 4x" di desktop dan "GPU MEDIUM" dengan UI sentuh; bingkai ES 3.0 sama dengan GL 3.3 (selisih terbesar 2/255 pada 0,06% piksel, dari percobaan awal). Varying terbanyak 14 dari minimum 15 vektor yang dijamin ES 3.0.
 
 **Yang tidak terbukti, dan harus dicoba di HP:**
 
-1. raylib 6.2 (`rcore_android.c`) meminta `EGL_CONTEXT_CLIENT_VERSION 2` walau konfigurasinya ES3. Spesifikasi EGL *mengizinkan* konteks 3.x untuk permintaan 2, tidak menjaminnya; dokumentasi Android sendiri memakai versi 3 secara eksplisit. Langkah aman: patch tiga baris (minta 3) lewat `PATCH_COMMAND` pada FetchContent (mengubah dependensi: tanya dulu).
-2. Manifest `glEsVersion` menjadi `0x00030000`, tautkan `GLESv3`, dan `tools/verify_apk.sh` memeriksa `uses-gl-es: '0x30000'`. Semua HP arm64 yang mungkin memasang aplikasi ini (Android 8+) memiliki GPU ES 3.x.
-3. Target HDR RGBA16F pada ES 3.0 memerlukan ekstensi `EXT_color_buffer_half_float` atau `float` (bagian inti ES 3.2). Kode sudah turun ke renderer CPU bila target gagal dibuat.
-4. Kinerja dan panas di GPU HP: tingkat kualitas dan skala adaptif sudah ada, tetapi belum pernah diukur di GPU mobile; mungkin Android perlu bawaan "rendah".
-5. Cara menjaga agar tidak rusak: tambahkan di fase 4 langkah CI yang membangun ES 3.0 di Mesa (Xvfb) dan memvalidasi shader dengan `glslangValidator`, karena CI tidak punya GPU Android.
+1. Bahwa driver GPU HP menerima konteks ES 3.0 dari raylib yang ditambal dan mengompilasi shader yang sama (Mesa bukan Adreno/Mali/PowerVR). Bila konteksnya gagal dibuat, aplikasi tidak mulai; bila target render gagal, kode turun ke renderer CPU.
+2. Target HDR RGBA16F pada ES 3.0 memerlukan ekstensi `EXT_color_buffer_half_float` atau `float` (bagian inti ES 3.2); target yang tidak lengkap ditolak dan renderer CPU dipakai (peringatan `SWC: a WxH float render target is not complete` di logcat).
+3. Kinerja dan panas di GPU HP: belum pernah diukur. Jika "medium" masih berat, turunkan ke "low" (tombol V) dan beri tahu angkanya; jika ringan, "high" bisa dijadikan bawaan lagi.
 
 ## Leaderboard online di Android: hasil riset
 

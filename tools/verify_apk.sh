@@ -6,7 +6,7 @@
 #
 # What it looks at:
 #   - aapt2 dump badging: package name, versionName/versionCode, minSdk 26, targetSdk 35, arm64-v8a only, the
-#     NativeActivity as launcher, OpenGL ES 2, no permission asked for, not debuggable
+#     NativeActivity as launcher, OpenGL ES 3, no permission asked for, not debuggable
 #   - apksigner verify: the signature is valid (scheme v2); --cert-sha256 makes the certificate a known one (the
 #     release key: a wrong key would make every later release impossible to install over this one)
 #   - zipalign -c -P 16: the stored libraries are aligned for 16 KB pages; resources.arsc and the library are stored
@@ -97,7 +97,7 @@ else
   fail "native code for $ABI only (expected the line native-code: '$ABI' in the output of aapt2 dump badging)"
 fi
 check_badging "launchable-activity: name='android.app.NativeActivity'" "NativeActivity is the launcher"
-check_badging "uses-gl-es: '0x20000'" "OpenGL ES 2.0"
+check_badging "uses-gl-es: '0x30000'" "OpenGL ES 3.0"
 if printf '%s\n' "$badging" | grep -Eq '^uses-permission'; then
   fail "the app asks for a permission (the Online leaderboard is off, nothing needs one): $(printf '%s\n' "$badging" | grep -E '^uses-permission')"
 else

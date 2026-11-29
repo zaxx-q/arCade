@@ -26,6 +26,12 @@ typedef struct SwcQuality {
     double max_render_scale;
 } SwcQuality;
 
+/* The tier a run starts in: "high" on a computer; a phone starts one step lower ("medium": no MSAA, a lighter
+ * crowd, a smaller picture on a screen of three pixels per point), because its GPU and battery are smaller
+ * and the adaptive scale can only trade resolution, not the MSAA or the density. The V key still cycles the
+ * tiers. */
+SwcTier swc_default_tier(bool phone);
+
 /* The tier's settings (an out-of-range tier gives "high"). The pointer stays valid for the whole run. */
 const SwcQuality *swc_quality(SwcTier tier);
 

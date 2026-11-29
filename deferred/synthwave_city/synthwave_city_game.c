@@ -257,7 +257,7 @@ static DebugSwitches debug_read(bool headless) {
     d.freeze = -1.0;
     d.live = (int)SWC_LIVE_ALL;
     d.pose_fov = SWC_FOV_DEG;
-    d.tier = SWC_TIER_HIGH;
+    d.tier = swc_default_tier(arcade_touch_ui()); /* "high" on a computer, "medium" on a phone */
     d.msaa = true;
     if (!headless)
         return d;
@@ -473,7 +473,8 @@ static GameResult play(const GameContext *ctx) {
                          dbg.msaa};
         swc_gpu_set_debug(&g);
     }
-    SwcTier tier = dbg.tier; /* "high" unless a harness says otherwise */
+    SwcTier tier =
+        dbg.tier; /* the default of the device (swc_default_tier) unless a harness says otherwise */
     if (gpu_ready) {
         swc_gpu_set_tier(tier);
         swc_gpu_set_interactive(!ctx->headless || dbg.interactive); /* a harness run is not a real window */
@@ -613,7 +614,7 @@ void swc_session_begin(unsigned seed) {
     synthwave_city_init(&g_guest_state, seed);
     swc_render_init();
     g_guest.renderer = RENDERER_CPU_ONLY;
-    g_guest.tier = SWC_TIER_HIGH;
+    g_guest.tier = swc_default_tier(arcade_touch_ui()); /* the hub backdrop: lighter on a phone */
     if (swc_gpu_available()) {
         g_guest.gpu_ready = swc_gpu_init();
         g_guest.renderer = g_guest.gpu_ready ? RENDERER_GPU : RENDERER_CPU_ONLY;

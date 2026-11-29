@@ -18,6 +18,10 @@ const SwcQuality *swc_quality(SwcTier tier) {
     return &TABLE[tier];
 }
 
+SwcTier swc_default_tier(bool phone) {
+    return phone ? SWC_TIER_MEDIUM : SWC_TIER_HIGH;
+}
+
 SwcTier swc_tier_next(SwcTier tier) {
     switch (tier) {
     case SWC_TIER_HIGH:

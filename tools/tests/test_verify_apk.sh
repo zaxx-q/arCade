@@ -71,7 +71,7 @@ package: name='io.github.zaxx_q.arcade' versionCode='1002003' versionName='1.2.3
 sdkVersion:'26'
 targetSdkVersion:'35'
 uses-feature: name='android.hardware.touchscreen'
-uses-gl-es: '0x20000'
+uses-gl-es: '0x30000'
 application-label:'arCade'
 launchable-activity: name='android.app.NativeActivity'  label='' icon=''
 native-code: 'arm64-v8a'
@@ -156,6 +156,8 @@ sed -i "s/^sdkVersion:'26'/sdkVersion:'21'/" "$TMP/badging"
 case_fails "wrong minSdk" "FAIL: minSdk 26"
 sed -i "s/targetSdkVersion:'35'/targetSdkVersion:'36'/" "$TMP/badging"
 case_fails "wrong targetSdk" "FAIL: targetSdk 35"
+sed -i "s/uses-gl-es: '0x30000'/uses-gl-es: '0x20000'/" "$TMP/badging"
+case_fails "OpenGL ES 2 only" "FAIL: OpenGL ES 3.0"
 sed -i "s/native-code: 'arm64-v8a'/native-code: 'arm64-v8a' 'x86_64'/" "$TMP/badging"
 case_fails "second ABI" "FAIL: native code for arm64-v8a only"
 echo "uses-permission: name='android.permission.INTERNET'" >>"$TMP/badging"
