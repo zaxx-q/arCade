@@ -41,11 +41,11 @@ set(ARCADE_ONLINE_URL "https://arcade-leaderboard.zaxx-q.workers.dev" CACHE STRI
     "Server of the online leaderboard (https://host; the ARCADE_ONLINE_URL environment variable overrides it)")
 
 # Online on Android (not built yet: the preset passes -DARCADE_ONLINE=OFF, so the hub shows no Online tab).
-# What it takes, in short: libcurl built for the NDK, and for that a TLS library built for arm64 as well (the NDK
-# ships none; ArcadeCurl.cmake looks for the BUILD machine's static OpenSSL); net_curl.c has to give curl the
-# system's certificates, which are a folder of hashed files (/system/etc/security/cacerts: CURLOPT_CAPATH), not
-# one bundle file like CA_BUNDLE_PATHS lists; and the manifest needs
-# <uses-permission android:name="android.permission.INTERNET"/>. docs/ANDROID.md lists the steps.
+# What it takes, in short (docs/ANDROID.md has the findings and the steps): libcurl built for the NDK, and for that
+# a TLS library for arm64 as well (the NDK ships none). Recommended: mbedTLS built from source by ArcadeCurl.cmake
+# (a prototype on x86 passed test_online); the trusted certificates compiled into the app and given to curl with
+# CURLOPT_CAINFO_BLOB (the system's folder of hashed files may not be readable by an app); and
+# <uses-permission android:name="android.permission.INTERNET"/> in the manifest.
 if(ANDROID AND NOT ARCADE_ONLINE STREQUAL "OFF")
   message(WARNING "Android: the Online leaderboard is not supported yet, building without it (see app/CMakeLists.txt)")
   set(ARCADE_ONLINE "OFF")

@@ -10,7 +10,7 @@ arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, ta
 | Perangkat | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung) |
 | Orientasi | landscape (kedua arah), layar penuh |
 | Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` ikut terbangun tetapi **belum punya kontrol sentuh** (arsip tetap terkunci sampai vault terisi) |
-| Leaderboard online | **mati** di build Android (tab Online tidak muncul). Cara menyalakannya nanti: lihat [bawah](#menyalakan-leaderboard-online-nanti) |
+| Leaderboard online | **mati** di build Android (tab Online tidak muncul). Cara menyalakannya nanti: lihat [bawah](#leaderboard-online-di-android-hasil-riset) |
 | Skor | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall |
 | Identitas aplikasi | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`) |
 
@@ -112,14 +112,88 @@ gh variable set ARCADE_KEY_SHA256 --body "<sidik jari SHA256 di atas>"
 4. **Release dengan `dry_run = true`** sekali untuk memeriksa kunci rilis, lalu menjadikan job Android wajib (lihat [CI dan rilis](#ci-dan-rilis)).
 5. Bila ada yang gagal: `adb logcat`; `UnsatisfiedLinkError` berarti library atau simbol hilang, "dlopen failed ... page size" berarti alignment 16 KB.
 
-## Menyalakan leaderboard online (nanti)
+## Rencana fase berikutnya
 
-Tab Online dimatikan di Android (`ARCADE_ONLINE=OFF` di preset; `app/CMakeLists.txt` memaksanya OFF). Langkah untuk menyalakannya:
+Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 
-1. **libcurl untuk NDK.** `cmake/ArcadeCurl.cmake` membangun curl dari source, tetapi mencari OpenSSL **mesin build** (statis). NDK tidak membawa library TLS, jadi satu harus dibangun untuk arm64 (OpenSSL, mbedTLS, atau BoringSSL) dan diberikan ke curl, atau curl dibangun dengan TLS bawaan pilihan lain.
-2. **Sertifikat CA.** `app/net_curl.c` mencari satu file bundle CA (`CA_BUNDLE_PATHS`); Android menyimpannya sebagai folder berkas ber-hash (`/system/etc/security/cacerts`), jadi gunakan `CURLOPT_CAPATH`. Skor tetap tidak boleh dikirim tanpa memeriksa sertifikat server.
-3. **Permission.** Tambahkan `<uses-permission android:name="android.permission.INTERNET"/>` di manifest, dan hapus pemeriksaan "tanpa permission" di `tools/verify_apk.sh` dan `tools/tests/test_build_apk.sh`.
-4. Hapus penjaga Android di `app/CMakeLists.txt`, ubah `ARCADE_ONLINE` di preset `android-arm64`, tambahkan `libcurl`/TLS ke `ALLOWED_NEEDED` bila berupa library bersama (sebaiknya statis), dan tambahkan lisensinya ke `THIRD_PARTY_NOTICES.md`.
+| Fase | Isi | Ukuran | Uji di HP |
+|------|-----|--------|-----------|
+| 2 | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat) | selesai | ya |
+| 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa | S | cepat |
+| 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | M | ya |
+| 5 | Leaderboard online (libcurl + mbedTLS) | M | ya |
+| 3b | Tombol pintas di layar ("soft key") untuk R, P, U, C dan sejenisnya | M | ya |
+| 3c | Sandbox | M | ya |
+| 3d | Synthwave City dengan sentuhan (dua stik) | L | ya |
+
+Fase 4 dan 5 didahulukan dari 3b-3d karena memberi pengaruh paling besar ke tampilan dan fitur, dan karena kontrolnya bisa disempurnakan setelah ada umpan balik dari HP.
+
+### Game satu per satu
+
+Hasil membaca kode dan melihat tangkapan layar dengan `ARCADE_TOUCH_UI=1`; **belum diuji di HP**. Hampir semua game hanya memakai `ArcadeInput`; tombol yang tidak punya padanan sentuh hanyalah huruf lewat `typed`.
+
+| Game | Cara main | Skema | Pekerjaan |
+|------|-----------|-------|-----------|
+| beat_dodge | lane | `LEFT_RIGHT` + `POINTER` untuk pilih lagu | selesai |
+| different_color | ketuk kotak | `POINTER` | S: satu baris |
+| gritty_golf | ketuk di mana saja; tombol L/R/P ada di panel kanan | `POINTER` | S: lingkaran kontrol sekarang menutupi tombol panel "restart" dan "finish" |
+| loop_lap | tombol BRAKE/GO di layar; P = jeda | `POINTER` + soft key P | S/M |
+| absorb_grow, echo_maze, time_shooter | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter) | `STICK` (bawaan) | hanya diperiksa |
+| ghost_loop | stik + aksi; R, U, C untuk ulang/batal/hapus | `STICK` + soft key R U C | M |
+| laser_mirrors | ketuk cermin; R = reset | `POINTER` + soft key R | M: petak di kiri bawah tertutup stik |
+| bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | S |
+| master_juggler | geser jari = gerakkan trampolin | `POINTER` (atau bawaan) | S: pilihan level lewat Up/Down perlu dicek |
+| post_it | miring dengan mouse; klik = jeda | bawaan (stik = miring, ketuk = jeda) | M: perlu keputusan |
+| sandbox | palet ketuk; klik kanan, roda, +/-, T X C R Spasi | `POINTER` + baris soft key | M |
+| synthwave_city | terbang bebas: WASD+QE, shift, seret = lihat, roda, banyak huruf | dua stik + tombol | L (setelah fase 4) |
+
+**Soft key** (usulan, belum ada): `arcade_touch_keys("RPU")` menggambar tombol bulat kecil berhuruf yang mengirim `typed`, sehingga game tidak perlu tahu soal papan ketik layar. Menambah fungsi baru di `gfx.h`, tidak mengubah `ArcadeInput` ataupun fungsi loop yang ada.
+
+Catatan alat: pemeriksaan "jari skrip" di `arCade --smoke all` hanya berjalan di build headless (preset `headless`, yang dipakai CI); di build berjendela 25 pemeriksaannya gagal karena jari buatan hanya dibaca di build headless.
+
+## Synthwave City (renderer GPU) di Android
+
+**Tidak mustahil.** Hari ini Android memakai renderer CPU karena `swc_gpu_available()` hanya menerima OpenGL 3.3/4.3 desktop dan raylib di Android adalah OpenGL ES 2.0. Di HP, hub (yang memakai kota sebagai latar) dan game ini jadi memakai renderer CPU, yang jauh kurang kaya dan lebih berat (di satu core server 2,3 GHz: sekitar 54 ms per bingkai; di HP belum diukur).
+
+Percobaan (di luar repo, di Linux dengan Mesa): raylib dibangun sebagai **OpenGL ES 3.0** (`-DOPENGL_VERSION="ES 3.0"`), dengan hanya dua perubahan: `swc_gpu_available()` menerima `RL_OPENGL_ES_30`, dan baris `#version 330 core` pada shader diganti `#version 300 es` ditambah `precision highp float; precision highp int; precision highp sampler2D;`.
+
+- Hasil: HUD menampilkan "GPU HIGH, MSAA 4x"; bingkai yang sama dengan GL 3.3 (selisih terbesar 2/255 pada 0,06% piksel).
+- Biner ES 3.0 memakai EGL (bukan GLX) dan raylib dikompilasi dengan `GRAPHICS_API_OPENGL_ES3`; konteks ES menolak `#version 330`, jadi shader hasil konversi benar-benar dikompilasi dan ditautkan oleh driver ES.
+- Semua 27 program shader (54 tahap) valid sebagai GLSL ES 3.00 (`glslangValidator`; kontrol negatif: `float x = 1;` ditolak). Varying terbanyak 14 dari minimum 15 vektor yang dijamin ES 3.0. Shader aslinya memang berasal dari versi web (WebGL2).
+- Seluruh `--smoke all` di build ES 3.0: 35 dari 36 lulus; satu sisanya adalah pemeriksaan jari skrip yang hanya berjalan di build headless (lihat catatan di atas), tidak berkaitan dengan ES.
+
+**Yang tidak terbukti, dan harus dicoba di HP:**
+
+1. raylib 6.2 (`rcore_android.c`) meminta `EGL_CONTEXT_CLIENT_VERSION 2` walau konfigurasinya ES3. Spesifikasi EGL *mengizinkan* konteks 3.x untuk permintaan 2, tidak menjaminnya; dokumentasi Android sendiri memakai versi 3 secara eksplisit. Langkah aman: patch tiga baris (minta 3) lewat `PATCH_COMMAND` pada FetchContent (mengubah dependensi: tanya dulu).
+2. Manifest `glEsVersion` menjadi `0x00030000`, tautkan `GLESv3`, dan `tools/verify_apk.sh` memeriksa `uses-gl-es: '0x30000'`. Semua HP arm64 yang mungkin memasang aplikasi ini (Android 8+) memiliki GPU ES 3.x.
+3. Target HDR RGBA16F pada ES 3.0 memerlukan ekstensi `EXT_color_buffer_half_float` atau `float` (bagian inti ES 3.2). Kode sudah turun ke renderer CPU bila target gagal dibuat.
+4. Kinerja dan panas di GPU HP: tingkat kualitas dan skala adaptif sudah ada, tetapi belum pernah diukur di GPU mobile; mungkin Android perlu bawaan "rendah".
+5. Cara menjaga agar tidak rusak: tambahkan di fase 4 langkah CI yang membangun ES 3.0 di Mesa (Xvfb) dan memvalidasi shader dengan `glslangValidator`, karena CI tidak punya GPU Android.
+
+## Leaderboard online di Android: hasil riset
+
+Tab Online dimatikan di Android (`ARCADE_ONLINE=OFF` di preset; `app/CMakeLists.txt` memaksanya OFF). Transportnya sudah terpisah dari protokol (`LbnTransport`), server berupa HTTPS biasa, dan skor serta token disimpan di folder data pribadi aplikasi (`internalDataPath`). Yang khusus Android hanya dua: library TLS dan daftar sertifikat tepercaya.
+
+**Rekomendasi: libcurl + mbedTLS (statis) + bundel CA Mozilla yang ditanam di aplikasi.**
+
+| Opsi | Biaya | Risiko | Catatan |
+|------|-------|--------|---------|
+| libcurl + mbedTLS statis | hanya CMake (tanpa perl, tanpa paket sistem); sekitar 1,7 MB (program probe x86 lengkap; arm64 belum diukur) | rendah: kode `net_curl.c` yang sama dengan desktop | **dipilih** |
+| libcurl + OpenSSL dibangun untuk arm64 | perl + make di CI; perkiraan beberapa MB lebih besar | sedang | sama dengan rilis Linux, tetapi langkah build lebih berat |
+| JNI `HttpURLConnection` | tanpa library TLS; memakai penyimpanan sertifikat dan proxy sistem | tinggi: jalur kode berbeda, tidak bisa diuji di desktop atau CI | cadangan jika TLS/CA bermasalah |
+| Cronet, BoringSSL | berat (C++/Go) | tinggi | ditolak |
+
+Percobaan di Linux x86 (di luar repo): curl 8.23.0 (yang sudah di-pin) dengan mbedTLS 3.6.4 lewat FetchContent. `FindMbedTLS.cmake` milik curl hanya butuh empat variabel (`MBEDTLS_INCLUDE_DIR`, `MBEDTLS_LIBRARY`, `MBEDX509_LIBRARY`, `MBEDCRYPTO_LIBRARY`; nama target CMake bisa dipakai sebagai pengganti jalur berkas). Hasil: `net_curl.c`, probe, dan `test_online` terbangun dengan `-Werror`; `test_online` 8 dari 8 lulus; biner tanpa satu pun simbol OpenSSL dan tanpa library TLS dinamis; permintaan HTTPS nyata terverifikasi lewat `CURLOPT_CAINFO` (berkas) maupun `CURLOPT_CAINFO_BLOB` (di memori), dan kontrol negatif (CA yang salah) gagal dengan kode 60 seperti seharusnya.
+
+**Yang tidak terbukti:** kompilasi silang NDK (akan terlihat di CI); server asli (tidak terjangkau dari lingkungan ini); dan apakah aplikasi NDK boleh membaca folder sertifikat sistem. Sumber saling bertentangan: Android 14 memindahkan sertifikat ke APEX conscrypt (`/apex/com.android.conscrypt/cacerts`), dan satu balasan di milis curl (2019) menduga aplikasi NDK tidak boleh membaca `/system/etc/security/cacerts`. Karena itu bundel CA ditanam di aplikasi (`CURLOPT_CAINFO_BLOB`): hasilnya sama di desktop, CI, dan HP, serta bisa diuji. Pembacaan folder sistem bisa ditambahkan di depannya sebagai tambahan, bukan sandaran.
+
+Langkah:
+
+1. **Build.** Tambahkan jalur `mbedtls` di `cmake/ArcadeCurl.cmake` (FetchContent dengan URL + SHA-256, seperti curl) dan pilih jalur itu di Android; hapus penjaga Android di `app/CMakeLists.txt`; ubah `ARCADE_ONLINE` di preset `android-arm64`. Library tetap statis, jadi `ALLOWED_NEEDED` di `tools/verify_apk.sh` tidak berubah (dan pemeriksaan itu tetap menangkap `libcurl.so` yang tak sengaja dinamis).
+2. **Sertifikat.** Tanam bundel CA Mozilla di `assets/` (lisensi MPL-2.0), muat dengan `arc_asset_load`, dan berikan ke curl lewat `CURLOPT_CAINFO_BLOB` di `app/net_curl.c`; tambahkan skrip pembaruan dengan pemeriksaan SHA-256. Skor tetap tidak boleh dikirim tanpa memeriksa sertifikat server.
+3. **Izin.** `<uses-permission android:name="android.permission.INTERNET"/>` di manifest (izin "normal": tidak ada dialog). `tools/verify_apk.sh` dan `tools/tests/test_build_apk.sh` sekarang menolak semua izin: ubah menjadi hanya mengizinkan INTERNET bila online menyala.
+4. **Lisensi.** `THIRD_PARTY_NOTICES.md`: curl, mbedTLS (Apache-2.0 atau GPL-2.0+; dipakai di bawah Apache-2.0), bundel CA Mozilla (MPL-2.0).
+5. **Uji di HP:** tab Online muncul, nama pemain dengan papan ketik layar, kirim dan lihat skor; matikan jaringan lalu pastikan pesan "offline"; pasang tanggal yang salah untuk melihat kesalahan sertifikat.
 
 ## Batasan dan pekerjaan lanjutan
 
