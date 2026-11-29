@@ -597,6 +597,132 @@ static void test_lanes_keys_and_clamping(void) {
     CHECK_EQ_INT(g_s.run.lane, 0);
 }
 
+/* ---- the pointer: a tap or a click on a lane ---- */
+
+static void test_lane_geometry(void) {
+    for (int lanes = 1; lanes <= BD_MAX_LANES; lanes++) {
+        for (int l = 0; l < lanes; l++) {
+            CHECK_EQ_INT(bd_lane_at(lanes, bd_lane_x(lanes, l)), l); /* the centre of a lane is that lane */
+            if (l + 1 < lanes) {
+                float boundary = (bd_lane_x(lanes, l) + bd_lane_x(lanes, l + 1)) / 2.0f;
+                CHECK_EQ_INT(bd_lane_at(lanes, boundary - 1.0f), l); /* the border is halfway */
+                CHECK_EQ_INT(bd_lane_at(lanes, boundary + 1.0f), l + 1);
+            }
+        }
+        CHECK_NEAR(bd_lane_x(lanes, 0) + bd_lane_x(lanes, lanes - 1), (float)ARC_SCREEN_W,
+                   0.01);                            /* centred */
+        CHECK_EQ_INT(bd_lane_at(lanes, -500.0f), 0); /* off the edges: the nearest lane, never "none" */
+        CHECK_EQ_INT(bd_lane_at(lanes, 5000.0f), lanes - 1);
+    }
+    CHECK_EQ_INT(bd_lane_at(0, 100.0f), 0); /* no lanes at all must not crash */
+}
+
+static ArcadeInput finger_on(int lanes, int lane, bool landing) {
+    ArcadeInput in = idle();
+    in.aim_x = bd_lane_x(lanes, lane);
+    in.aim_y = 300.0f;
+    in.fire = true;
+    in.fire_pressed = landing;
+    return in;
+}
+
+static void test_a_tap_on_a_lane_jumps_there_like_the_number_keys(void) {
+    bd_song_default(&g_song, 1);
+    g_song.chart_count = 1;
+    g_song.charts[0].lanes = 5;
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    ArcadeInput in = finger_on(5, 4, true);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 4); /* from the middle straight to the last lane */
+    in = idle();                   /* lifted */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 4);
+    in = finger_on(5, 0, true);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 0);
+    CHECK(g_s.run.last_in_lane[0] >= g_s.run.time - 0.001f); /* standing there counts for the close calls */
+}
+
+static void test_a_finger_that_slides_into_another_lane_follows(void) {
+    bd_song_default(&g_song, 1);
+    g_song.chart_count = 1;
+    g_song.charts[0].lanes = 4;
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    ArcadeInput in = finger_on(4, 1, true);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 1);
+    in = finger_on(4, 2, false); /* still down, now over lane 2 */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2);
+    in = finger_on(4, 3, false);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 3);
+    in = finger_on(4, 0, false); /* a long slide skips lanes: it still lands on the one under the finger */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 0);
+}
+
+static void test_a_resting_finger_does_not_pin_the_player(void) {
+    bd_song_default(&g_song, 1);
+    g_song.chart_count = 1;
+    g_song.charts[0].lanes = 4;
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    ArcadeInput in = finger_on(4, 1, true);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    in = finger_on(4, 1, false); /* the finger stays on lane 1 ... */
+    in.right_pressed = true;     /* ... and the right button (another thumb) steps */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2);
+    in = finger_on(4, 1, false);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2); /* the resting finger did not drag it back */
+    in = finger_on(4, 1, false);
+    in.typed = '4'; /* nor does it undo a number key */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 3);
+}
+
+static void test_a_button_held_since_before_the_run_is_not_a_tap(void) {
+    bd_song_default(&g_song, 1);
+    g_song.chart_count = 1;
+    g_song.charts[0].lanes = 3;
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    int start = g_s.run.lane;
+    ArcadeInput in = finger_on(3, 0, false); /* the click on "Play" is still held when the run begins */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, start);
+    in = finger_on(3, 0, false);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, start); /* it only follows once it has slid, never for just being down */
+    in = finger_on(3, 2, false);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2);
+}
+
+static void test_a_tap_is_enough_to_clear_a_chart(void) {
+    /* a player who only taps the lane of the next bead (what the pointer is for) loses nothing: same as the
+     * teleport bot with the number keys, through the pointer */
+    bd_song_default(&g_song, 1);
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    int lanes = g_s.run.lanes, steps = g_s.run.length;
+    for (int i = 0; i < 60 * 40 && !beat_dodge_is_over(&g_s); i++) {
+        int want = g_s.run.lane;
+        for (int k = 0; k < steps;
+             k++) { /* the first object still to arrive: stand in a lane it does not use */
+            if (bd_run_arrival(&g_s.run, k) < g_s.run.time)
+                continue;
+            int used = g_s.run.song.charts[g_s.run.chart].lane[k];
+            if (used >= 0 && used == g_s.run.lane)
+                want = (used + 1) % lanes;
+            break;
+        }
+        ArcadeInput in = finger_on(lanes, want, want != g_s.run.lane);
+        beat_dodge_step(&g_s, &in, ARC_DT);
+    }
+    CHECK(beat_dodge_is_over(&g_s));
+    CHECK_EQ_INT(g_s.lives, BD_START_LIVES); /* the pointer moves the player as precisely as the keys */
+}
+
 static void test_sync_only_fixes_large_drift(void) {
     beat_dodge_init(&g_s, 1);
     ArcadeInput in = idle();
@@ -968,6 +1094,12 @@ int main(void) {
     RUN(test_the_teleport_bot_is_never_hit_on_shipped_charts);
     RUN(test_standing_still_loses_all_lives);
     RUN(test_lanes_keys_and_clamping);
+    RUN(test_lane_geometry);
+    RUN(test_a_tap_on_a_lane_jumps_there_like_the_number_keys);
+    RUN(test_a_finger_that_slides_into_another_lane_follows);
+    RUN(test_a_resting_finger_does_not_pin_the_player);
+    RUN(test_a_button_held_since_before_the_run_is_not_a_tap);
+    RUN(test_a_tap_is_enough_to_clear_a_chart);
     RUN(test_sync_only_fixes_large_drift);
     RUN(test_beat_event_fires_once_per_beat);
     RUN(test_song_to_synth_uses_beats_not_seconds);

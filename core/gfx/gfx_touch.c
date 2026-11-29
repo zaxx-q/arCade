@@ -96,7 +96,7 @@ static bool env_wants_touch_ui(void) {
 
 static void layout_refresh(void) {
     const ArcView *v = &t.view;
-    touch_layout_fit(&t.ts.layout, v->left, v->top, v->right, v->bottom);
+    touch_layout_fit(&t.ts.layout, t.ts.scheme, v->left, v->top, v->right, v->bottom);
     float room = v->right - v->left - 40.0f;
     float max_w = arc_minf(t.game ? OSK_MAX_W_GAME : OSK_MAX_W_HUB, room);
     osk_layout(&t.osk, (v->left + v->right) / 2.0f, v->bottom, max_w);
@@ -263,6 +263,7 @@ void gfx_touch_flush(const ArcView *v) {
         return;
     t.view = *v;
     t.game = false;
+    touch_set_scheme(&t.ts, TOUCH_SCHEME_STICK);
     t.osk_open = false;
     t.zone_n = 0;
     t.text_n = 0;
@@ -272,7 +273,10 @@ void gfx_touch_flush(const ArcView *v) {
 }
 
 void gfx_touch_game_begin(void) {
-    if (!t.on || t.game)
+    if (!t.on)
+        return;
+    arcade_touch_scheme(TOUCH_SCHEME_STICK); /* every loop starts with the stick; a lane game asks for more */
+    if (t.game)
         return;
     t.game = true; /* a loop that starts again inside the same game keeps its fingers */
     touch_release_all(&t.ts);
@@ -317,19 +321,39 @@ static void draw_button_ring(TouchCircle c, bool lit) {
     DrawRing(p, c.r - 2.0f, c.r, 0.0f, 360.0f, 48, Fade(ARC_COL_CYAN, lit ? 0.90f : 0.45f));
 }
 
+/* A triangle that points left (dir = -1) or right (dir = +1): the buttons of a lane game. */
+static void draw_arrow_button(TouchCircle c, bool lit, float dir) {
+    draw_button_ring(c, lit);
+    float h = c.r * 0.42f; /* half the height of the triangle, and its length is 1.1 times that */
+    Vector2 tip = {c.x + dir * h * 0.95f, c.y};
+    Vector2 top = {c.x - dir * h * 0.65f, c.y - h};
+    Vector2 bot = {c.x - dir * h * 0.65f, c.y + h};
+    Color fill = Fade(ARC_COL_CYAN, lit ? 0.85f : 0.45f);
+    if (dir > 0.0f) /* DrawTriangle wants counter-clockwise points */
+        DrawTriangle(top, bot, tip, fill);
+    else
+        DrawTriangle(bot, top, tip, fill);
+}
+
 static void draw_controls(void) {
     const TouchLayout *l = &t.ts.layout;
 
-    /* the stick: a ring, and a knob that follows the finger */
-    Vector2 s = {l->stick.x, l->stick.y};
-    draw_button_ring(l->stick, t.ts.stick_on);
-    Vector2 knob = {s.x + t.ts.knob_x * l->stick.r * 0.55f, s.y + t.ts.knob_y * l->stick.r * 0.55f};
-    DrawCircleV(knob, l->stick.r * 0.42f, Fade(ARC_COL_CYAN, t.ts.stick_on ? 0.65f : 0.28f));
+    const bool pointer_only = t.ts.scheme == TOUCH_SCHEME_POINTER;
+    if (t.ts.scheme == TOUCH_SCHEME_LEFT_RIGHT) {
+        draw_arrow_button(l->stick, t.ts.stick_on, -1.0f);
+        draw_arrow_button(l->action, t.ts.action_on, 1.0f);
+    } else if (!pointer_only) {
+        /* the stick: a ring, and a knob that follows the finger */
+        Vector2 s = {l->stick.x, l->stick.y};
+        draw_button_ring(l->stick, t.ts.stick_on);
+        Vector2 knob = {s.x + t.ts.knob_x * l->stick.r * 0.55f, s.y + t.ts.knob_y * l->stick.r * 0.55f};
+        DrawCircleV(knob, l->stick.r * 0.42f, Fade(ARC_COL_CYAN, t.ts.stick_on ? 0.65f : 0.28f));
 
-    /* the action button: a ring with a smaller disc inside */
-    Vector2 a = {l->action.x, l->action.y};
-    draw_button_ring(l->action, t.ts.action_on);
-    DrawCircleV(a, l->action.r * 0.5f, Fade(ARC_COL_CYAN, t.ts.action_on ? 0.65f : 0.28f));
+        /* the action button: a ring with a smaller disc inside */
+        Vector2 a = {l->action.x, l->action.y};
+        draw_button_ring(l->action, t.ts.action_on);
+        DrawCircleV(a, l->action.r * 0.5f, Fade(ARC_COL_CYAN, t.ts.action_on ? 0.65f : 0.28f));
+    }
 
     /* back: a chevron */
     Vector2 b = {l->back.x, l->back.y};
@@ -338,14 +362,16 @@ static void draw_controls(void) {
     DrawLineEx((Vector2){b.x + 5.0f, b.y - 11.0f}, (Vector2){b.x - 6.0f, b.y}, 3.0f, chev);
     DrawLineEx((Vector2){b.x - 6.0f, b.y}, (Vector2){b.x + 5.0f, b.y + 11.0f}, 3.0f, chev);
 
-    /* keys: a little keyboard */
-    Vector2 k = {l->keys.x, l->keys.y};
-    draw_button_ring(l->keys, t.osk_open);
-    Rectangle body = {k.x - 14.0f, k.y - 9.0f, 28.0f, 18.0f};
-    DrawRectangleRoundedLinesEx(body, 0.25f, 4, 1.5f, chev);
-    for (int i = 0; i < 4; i++)
-        DrawCircleV((Vector2){body.x + 5.0f + (float)i * 6.0f, k.y - 3.0f}, 1.4f, chev);
-    DrawRectangle((int)k.x - 8, (int)k.y + 3, 16, 2, chev);
+    /* keys: a little keyboard (a tap-only screen has none) */
+    if (!pointer_only) {
+        Vector2 k = {l->keys.x, l->keys.y};
+        draw_button_ring(l->keys, t.osk_open);
+        Rectangle body = {k.x - 14.0f, k.y - 9.0f, 28.0f, 18.0f};
+        DrawRectangleRoundedLinesEx(body, 0.25f, 4, 1.5f, chev);
+        for (int i = 0; i < 4; i++)
+            DrawCircleV((Vector2){body.x + 5.0f + (float)i * 6.0f, k.y - 3.0f}, 1.4f, chev);
+        DrawRectangle((int)k.x - 8, (int)k.y + 3, 16, 2, chev);
+    }
 
     if (t.back_arm > 0) {                            /* what a second tap on back would do */
         const char *msg = "tap back again to leave"; /* next to the button, where the thumb is */
@@ -394,6 +420,19 @@ void gfx_touch_draw(void) {
 
 bool arcade_touch_ui(void) {
     return t.on;
+}
+
+void arcade_touch_scheme(TouchScheme scheme) {
+    if (!t.on || t.ts.scheme == scheme)
+        return;
+    touch_set_scheme(&t.ts, scheme);
+    layout_refresh();
+    /* The fingers that are down now (the one that tapped "Play" is still on the glass) are not presses of the
+     * new controls: they are ignored until they are lifted. */
+    TouchPoint pts[TOUCH_MAX_POINTS];
+    int n = read_fingers(pts);
+    for (int i = 0; i < n; i++)
+        set_add(&t.skip, pts[i].id);
 }
 
 bool gfx_touch_testing(void) {

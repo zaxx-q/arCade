@@ -9,6 +9,17 @@
  *   keys    (above the action) -> "show the on-screen keyboard" (the games' hotkeys: P, R, M ...)
  *   any other finger        -> the pointer: aim_x / aim_y and fire / fire_pressed (the left mouse button)
  *
+ * That is the default scheme (TOUCH_SCHEME_STICK). A game whose only moves are "one step left" and "one step
+ * right" (a lane game) asks for TOUCH_SCHEME_LEFT_RIGHT: the stick becomes a LEFT button and the action
+ * button a RIGHT button, both big and mirrored on the two sides of the screen, where the thumbs rest. They
+ * give the same left_pressed / right_pressed as the arrow keys (a tap is a step; two thumbs overlapping do
+ * not lose a tap), and move_x = -1 / +1 while held. The pointer works as before, so a game can still read
+ * taps.
+ *
+ * A menu, or any screen that is all taps (a song list, a title screen), asks for TOUCH_SCHEME_POINTER: no
+ * stick, no action button, no keyboard button (they would sit on top of the menu and swallow the taps meant
+ * for it). Only "back" stays, in the bottom left corner. Every other finger is the pointer.
+ *
  * A finger belongs to the control it first landed on until it is lifted: a finger that slides out of the
  * stick keeps steering, and a finger that slides onto the action button does not press it. All positions are
  * design units (the 1280 x 720 canvas, see view.h); the raylib side converts window pixels before calling in.
@@ -29,13 +40,19 @@ typedef struct TouchCircle {
     float x, y, r;
 } TouchCircle;
 
+typedef enum TouchScheme {
+    TOUCH_SCHEME_STICK = 0,  /* stick on the left, action button on the right (what every game starts with) */
+    TOUCH_SCHEME_LEFT_RIGHT, /* a left button and a right button; `stick` and `action` are their circles */
+    TOUCH_SCHEME_POINTER     /* taps only: just `back` is a control (the other circles are not used) */
+} TouchScheme;
+
 typedef struct TouchLayout {
     TouchCircle stick, action, back, keys;
 } TouchLayout;
 
-/* Places the controls inside the window rectangle left..right, top..bottom (design units; they can reach
- * past the canvas on a window that is wider or taller than 16:9). */
-void touch_layout_fit(TouchLayout *l, float left, float top, float right, float bottom);
+/* Places the controls of `scheme` inside the window rectangle left..right, top..bottom (design units; they
+ * can reach past the canvas on a window that is wider or taller than 16:9). */
+void touch_layout_fit(TouchLayout *l, TouchScheme scheme, float left, float top, float right, float bottom);
 
 typedef enum TouchKind { TOUCH_STICK = 1, TOUCH_ACTION, TOUCH_POINTER, TOUCH_IGNORED } TouchKind;
 
@@ -45,6 +62,7 @@ typedef struct TouchHold {
 } TouchHold;
 
 typedef struct TouchState {
+    TouchScheme scheme;
     TouchLayout layout;
     TouchHold hold[TOUCH_MAX_POINTS]; /* the fingers on the glass and what each one is doing */
     int hold_n;
@@ -66,6 +84,10 @@ typedef struct TouchOut {
 } TouchOut;
 
 void touch_init(TouchState *t);
+
+/* Changes the scheme (the layout is re-fitted by the next touch_layout_fit). Forgets every finger: a thumb
+ * that rests on the old stick must not become a button press. */
+void touch_set_scheme(TouchState *t, TouchScheme scheme);
 
 /* One frame: `pts` are the fingers on the glass right now (n of them). */
 void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out);

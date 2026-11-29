@@ -30,11 +30,11 @@ static Color lane_color(int lane) {
 }
 
 static float lane_spacing(int lanes) {
-    return lanes <= 3 ? 220.0f : (lanes == 4 ? 190.0f : 165.0f);
+    return bd_lane_spacing(lanes);
 }
 
 static float lane_x(int lanes, int lane) {
-    return (float)ARC_SCREEN_W / 2.0f + ((float)lane - (float)(lanes - 1) / 2.0f) * lane_spacing(lanes);
+    return bd_lane_x(lanes, lane);
 }
 
 float bd_ui_lane_x(int lanes, int lane) {
@@ -215,10 +215,15 @@ static void draw_select(const char *title, const bd_SongList *list, const bd_Men
     DrawRectangleRounded(play, 0.3f, 8, Fade(mode_color(m->kind), play_hover ? 0.35f : 0.18f));
     DrawRectangleRoundedLinesEx(play, 0.3f, 8, 2.0f, mode_color(m->kind));
     gfx_text_center("PLAY", (int)(PLAY_X + PLAY_W / 2), (int)PLAY_Y + 12, 28, ARC_COL_TEXT);
-    gfx_text(
-        "[M] or click DODGE / CATCH: mode   [Up/Down] or click: song   [Left/Right] or click: difficulty   "
-        "[Enter] or PLAY: start   [Esc] back",
-        48, ARC_SCREEN_H - 36, 17, ARC_COL_DIM);
+    if (arcade_touch_ui()) /* no keys on a phone: the back button sits in the corner, so the text starts after
+                              it */
+        gfx_text("tap DODGE / CATCH for the mode, a song, a difficulty, then PLAY", 128, ARC_SCREEN_H - 36,
+                 17, ARC_COL_DIM);
+    else
+        gfx_text("[M] or click DODGE / CATCH: mode   [Up/Down] or click: song   [Left/Right] or click: "
+                 "difficulty   "
+                 "[Enter] or PLAY: start   [Esc] back",
+                 48, ARC_SCREEN_H - 36, 17, ARC_COL_DIM);
 }
 
 /* ------------------------------------------------------------------ high-score table */
@@ -417,6 +422,7 @@ bool bd_ui_select_song(const GameContext *ctx, const char *title, bd_Menu *menu,
     bd_menu_step(menu, &none, list); /* moves to a song and chart of this menu's kind if needed */
     menu->chosen = false;
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* a menu of taps: no stick or buttons on top of the list */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
@@ -463,6 +469,7 @@ void bd_ui_preview_select(const GameContext *ctx, const char *title, bd_ChartKin
     m.chart =
         bd_song_kind_chart(&list->songs[0], kind, bd_song_kind_count(&list->songs[0], kind) > 1 ? 1 : 0);
     arcade_loop_begin(&c);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* as the real select screen: what a phone would show */
     float t = 0.0f;
     while (arcade_loop_running()) {
         t += ARC_DT;
@@ -495,6 +502,7 @@ static GameResult play_dodge(const GameContext *ctx, const bd_Song *song, int ch
         tick = gfx_make_tone(880.0f, 0.06f, 0.4f);
 
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT); /* two big buttons, and a tap on a lane jumps there */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
@@ -571,10 +579,11 @@ static GameResult play(const GameContext *ctx) {
     return play_dodge(ctx, song, g_menu.chart);
 }
 
-const GameDef game_beat_dodge_def = {"beat_dodge",
-                                     BD_TITLE,
-                                     "Dodge or catch the notes of real songs on the beat",
-                                     "Pick a mode and a song, then Left/Right or 1-4: change lane  Dodge: "
-                                     "avoid the notes  Catch: be in their lane",
-                                     50,
-                                     play};
+const GameDef game_beat_dodge_def = {
+    "beat_dodge",
+    BD_TITLE,
+    "Dodge or catch the notes of real songs on the beat",
+    "Pick a mode and a song, then Left/Right, 1-4 or a tap on a lane: change lane  Dodge: "
+    "avoid the notes  Catch: be in their lane",
+    50,
+    play};

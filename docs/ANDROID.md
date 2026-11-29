@@ -1,6 +1,6 @@
 # Android
 
-arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, tanpa Android Studio, dan tanpa kode Java/Kotlin. Dokumen ini menjelaskan apa yang ada, cara membangunnya sendiri, cara menyiapkan kunci penandatanganan rilis, dan apa yang **belum** terbukti.
+arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, tanpa Android Studio, dan tanpa kode Java/Kotlin. Dokumen ini menjelaskan apa yang ada, cara membangunnya sendiri, cara menyiapkan kunci penandatanganan rilis, dan apa yang sudah serta belum terbukti.
 
 ## Ringkasan
 
@@ -26,8 +26,12 @@ APK dari menu **Actions -> Android -> Run workflow** (atau dari pull request) me
 
 Layar sentuh dipakai lewat lapisan yang sama untuk semua game (`core/src/touch.c`, murni C dan diuji; `core/gfx/gfx_touch.c` menggambar dan membaca jari):
 
-- Joystick virtual di kiri bawah (arah, dan menu), tombol aksi bulat di kanan bawah (Enter/Spasi), tombol kecil kembali (Esc) di atas joystick, dan tombol tambahan sesuai game di atas tombol aksi.
+- Skema bawaan (`TOUCH_SCHEME_STICK`): joystick virtual di kiri bawah (arah, dan menu), tombol aksi bulat di kanan bawah (Enter/Spasi), tombol kecil kembali (Esc) di atas joystick, dan tombol keyboard layar di atas tombol aksi.
+- Setiap loop game memulai dengan skema bawaan; sebuah game bisa meminta skema lain lewat `arcade_touch_scheme()` tepat setelah `arcade_loop_begin()`:
+  - `TOUCH_SCHEME_LEFT_RIGHT` (game lane: Beat Dodge dan Beat Catch): joystick menjadi tombol panah **kiri** dan tombol aksi menjadi tombol panah **kanan**, sama besar dan di dua sisi layar tempat jempol berada. Satu ketukan = satu langkah (sama dengan tombol panah di keyboard); dua jempol sekaligus tidak menghilangkan ketukan. Ketuk sebuah lane (di mana saja pada layar) untuk langsung loncat ke lane itu, seperti tombol angka; jari yang digeser ke lane lain ikut pindah.
+  - `TOUCH_SCHEME_POINTER` (layar yang isinya hanya ketukan, misalnya daftar lagu): tanpa joystick, tombol aksi, dan tombol keyboard, karena ketiganya menutupi menu dan menelan ketukan yang ditujukan ke menu. Hanya tombol kembali yang tersisa, di pojok kiri bawah.
 - Jari pertama yang menyentuh sebuah kontrol "memilikinya" sampai diangkat; jari kedua bebas dipakai kontrol lain (bergerak sambil menembak).
+- Tombol kembali meminta dua ketukan (ketukan pertama hanya bertanya, supaya tidak keluar karena salah sentuh).
 - Hub: ketuk item menu, ketuk petunjuk di bawah layar (L, N, B...), dan keyboard layar muncul untuk mengisi nama pemain.
 - Tombol Back Android diteruskan ke game sebagai `KEY_BACK` (sama dengan Esc).
 - Di komputer: `ARCADE_TOUCH_UI=1 build/dev/bin/arCade` memakai tampilan sentuh dengan mouse sebagai satu jari, tanpa perlu HP.
@@ -96,15 +100,17 @@ gh variable set ARCADE_KEY_SHA256 --body "<sidik jari SHA256 di atas>"
 - `ci.yml` menjalankan job `android` pada pull request yang menyentuh kode C, CMake, atau paket Android. Job ini juga belum termasuk `CI OK`; tambahkan ke `needs` `ci-ok` setelah hijau.
 - `android.yml` mem-pin NDK `28.2.13676358` (r28c), build-tools `35.0.0`, dan platform `android-35`. Kalau image runner tidak membawanya, `sdkmanager` memasangnya.
 
-## Yang belum terbukti
+## Status verifikasi
 
-APK ini ditulis di lingkungan yang tidak bisa mengunduh NDK maupun Android SDK, jadi **belum pernah dikompilasi dengan NDK asli dan belum pernah dijalankan di HP atau emulator**. Yang sudah diperiksa: logika sentuh (tes unit), tampilan sentuh di smoke test headless dengan jari skrip, konfigurasi CMake terhadap NDK tiruan, sintaks sumber Android dengan `-Werror`, dan seluruh skrip paket dengan tool tiruan. Yang hanya bisa dibuktikan oleh run CI pertama dan sebuah HP:
+**Sudah terbukti** (dijalankan oleh pemilik proyek): CI Android hijau dengan NDK, aapt2, apksigner, dan zipalign asli (run pertama menemukan tiga perbedaan format keluaran tool yang sudah diperbaiki dan diuji), aplikasi terbuka di HP, game berjalan, dan suara jalan.
 
-1. `Actions -> Android -> Run workflow`: apakah NDK mengompilasi dan menautkan `libarcade.so`, apakah `tools/verify_apk.sh` lolos dengan aapt2, apksigner, dan zipalign asli (pemeriksaan ini sudah sekali menyesuaikan format keluaran tool asli; bila satu salah lagi, lognya menunjukkan teks sebenarnya).
-2. Pasang APK di HP: apakah aplikasi terbuka (tidak langsung tertutup), tampil landscape layar penuh tanpa area hitam yang salah, sentuhan dan keyboard layar bekerja, suara jalan, dan berhenti saat aplikasi di latar belakang.
-3. Periksa `adb logcat` bila gagal: `UnsatisfiedLinkError` berarti library atau simbol yang hilang; "dlopen failed ... page size" berarti alignment 16 KB.
-4. Dugaan yang perlu dikonfirmasi saat kompilasi pertama: `minSdk 26` cukup untuk `ALooper_pollOnce` dan audio raylib, dan nama `GetAndroidApp()` yang diekspor raylib.
-5. Setelah itu: promosikan job Android menjadi wajib dan jalankan **Release dengan `dry_run = true`** sekali untuk memeriksa kunci rilis.
+**Belum dikonfirmasi:**
+
+1. Kontrol sentuh Beat Dodge dan Beat Catch yang baru (dua tombol panah dan ketuk lane): sudah diuji dengan tes unit dan jari skrip di smoke test, tetapi belum dicoba di HP.
+2. Perilaku di latar belakang (suara berhenti, lanjut saat kembali), dan pita hitam di sekitar notch pada HP tertentu.
+3. HP dengan halaman memori 16 KB (library sudah diperiksa `tools/verify_apk.sh`, tetapi tidak dijalankan di perangkat seperti itu).
+4. **Release dengan `dry_run = true`** sekali untuk memeriksa kunci rilis, lalu menjadikan job Android wajib (lihat [CI dan rilis](#ci-dan-rilis)).
+5. Bila ada yang gagal: `adb logcat`; `UnsatisfiedLinkError` berarti library atau simbol hilang, "dlopen failed ... page size" berarti alignment 16 KB.
 
 ## Menyalakan leaderboard online (nanti)
 
@@ -117,7 +123,7 @@ Tab Online dimatikan di Android (`ARCADE_ONLINE=OFF` di preset; `app/CMakeLists.
 
 ## Batasan dan pekerjaan lanjutan
 
-- **Game `deferred/`:** logika dan tampilan sudah dibangun, tetapi kontrol sentuhnya belum dibuat (satu per satu, mulai dari yang paling sederhana).
+- **Game `deferred/`:** logika dan tampilan sudah dibangun, tetapi kontrol sentuhnya belum dibuat (satu per satu, mulai dari yang paling sederhana; Beat Dodge dan Beat Catch adalah contoh cara meminta skema sentuh sendiri).
 - **Bilah navigasi dan notch:** layar penuh memakai bendera jendela dasar; menyembunyikan bilah navigasi sepenuhnya dan memakai area di sekitar notch butuh JNI. Untuk sekarang, Android menahan konten di luar notch (kemungkinan ada pita hitam di sisi).
 - **ABI lain** (x86_64 untuk emulator, armeabi-v7a): tambahkan preset dan folder `lib/<abi>/`; `versionCode` perlu skema per-ABI jika APK dipisah.
 - **Play Store:** butuh AAB, `targetSdk` terbaru, dan kebijakan data; di luar cakupan sekarang.

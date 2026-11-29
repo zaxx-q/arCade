@@ -176,6 +176,14 @@ void bd_menu_pick_chart(bd_Menu *m, const bd_SongList *list, int chart);
  */
 void bd_menu_set_kind(bd_Menu *m, const bd_SongList *list, bd_ChartKind kind);
 
+/* Where the lanes are on the 1280 x 720 canvas: they are centred, and the more lanes there are the closer
+ * together. The drawing and the pointer (a tap or a click on a lane) use these same two functions. */
+float bd_lane_spacing(int lanes);
+float bd_lane_x(int lanes, int lane); /* the centre line of a lane */
+/* The lane nearest to the screen position x (design units). Never "none": a tap left of the first lane is the
+ * first lane, so a thumb does not have to aim. */
+int bd_lane_at(int lanes, float x);
+
 /* The part of a run that does not depend on the rules of a game mode: the clock, the beat, the lane the
  * player stands in and the chart being played. Beat Dodge embeds it in beat_dodge_State and Beat Catch embeds
  * the same struct, so both games share one clock and one definition of "when does a bead arrive". */
@@ -192,6 +200,7 @@ typedef struct bd_Run {
     int last_beat;   /* beat number seen in the previous tick */
     bool beat_event; /* true for the one tick in which a new beat begins */
     int lane;        /* player lane */
+    int ptr_lane;    /* the lane under the finger (or the mouse button) that is down, -1 = none */
     float last_in_lane[BD_MAX_LANES]; /* the time the player last stood in each lane (-1000 = never) */
     float hit_flash;                  /* seconds of red flash after a hit or a miss */
     bool over, won;
@@ -200,7 +209,9 @@ typedef struct bd_Run {
 void bd_run_start(bd_Run *r, const bd_Song *song,
                   int chart); /* (re)start: copies the song, resets the clock */
 /* One tick of the shared part: time, beat event, flash timer, lane keys. Does nothing once the run is over.
- */
+ * The lane is changed by Left/Right (one step), by the keys 1..N, and by the pointer: a tap or click on a
+ * lane jumps there, and a finger that slides into another lane follows (a finger that just rests does not
+ * hold the player: the arrow buttons and the keys still work). */
 void bd_run_tick(bd_Run *r, const ArcadeInput *in, float dt);
 /* Follow an external clock (the music): only corrects drifts larger than 0.15 s so small offsets never
  * jitter. */

@@ -257,7 +257,7 @@ static int run_city_check(const CliOptions *opt, AppState *app, const char *data
  * test_osk.c). This checks what only the real front-end can: that fingers reach them through the same calls
  * the hub and the games make, with scripted fingers numbered like a phone numbers them. */
 
-#define TOUCH_MAX_CHECKS 40
+#define TOUCH_MAX_CHECKS 64
 static const char *g_check_name[TOUCH_MAX_CHECKS];
 static bool g_check_ok[TOUCH_MAX_CHECKS];
 static int g_check_n;
@@ -307,7 +307,7 @@ static int run_touch_check(int *ran) {
     const Rectangle view = arcade_view_bounds(); /* the window in design units */
     const float left = view.x, top = view.y, right = view.x + view.width, bottom = view.y + view.height;
     TouchLayout pad;
-    touch_layout_fit(&pad, left, top, right, bottom);
+    touch_layout_fit(&pad, TOUCH_SCHEME_STICK, left, top, right, bottom);
     Osk kb;
     osk_init(&kb);
     osk_layout(&kb, (left + right) / 2.0f, bottom, arc_minf(1000.0f, right - left - 40.0f)); /* the hub's */
@@ -443,6 +443,91 @@ static int run_touch_check(int *ran) {
     arcade_poll(&in);
     expect("the finger that started the game is not a shot", !in.fire && !in.fire_pressed);
 #undef KEY_CENTRE
+
+    /* -- a lane game (Beat Dodge, Beat Catch): a left button, a right button, and taps on the lanes -- */
+    lift(NULL, 0);
+    arcade_flush_input();
+    arcade_loop_begin(&ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT);
+    TouchLayout lanes;
+    touch_layout_fit(&lanes, TOUCH_SCHEME_LEFT_RIGHT, left, top, right, bottom);
+    expect("the two buttons sit on opposite sides", lanes.stick.x < 640.0f && lanes.action.x > 640.0f);
+    lift(NULL, 0);
+    tap(0, lanes.stick.x, lanes.stick.y, NULL, 0);
+    arcade_poll(&in);
+    expect("the left button steps left", in.left_pressed && !in.right_pressed && in.move_x < 0.0f);
+    expect("... and is not Space", !in.action && !in.action_pressed);
+    tap(0, lanes.stick.x, lanes.stick.y, NULL, 0);
+    arcade_poll(&in);
+    expect("held, it stays left but steps once", !in.left_pressed && in.move_x < 0.0f);
+    lift(NULL, 0);
+    tap(1, lanes.action.x, lanes.action.y, NULL, 0);
+    arcade_poll(&in);
+    expect("the right button steps right", in.right_pressed && !in.left_pressed && in.move_x > 0.0f);
+    lift(NULL, 0);
+    tap(2, 640.0f, 360.0f, NULL, 0);
+    arcade_poll(&in);
+    expect("a tap on the playfield is the pointer (a lane tap)",
+           in.fire_pressed && in.aim_x == 640.0f && in.aim_y == 360.0f && in.move_x == 0.0f);
+    TouchPoint slide = finger(2, 800.0f, 360.0f);
+    touch_frame(&slide, 1, NULL, 0);
+    arcade_poll(&in);
+    expect("a finger that slides on keeps the pointer", in.fire && !in.fire_pressed && in.aim_x == 800.0f);
+    lift(NULL, 0);
+
+    /* a thumb that is already on the glass when the game swaps the stick for the buttons (the finger that
+     * tapped "Play" on the select screen, say) must not press one: it counts again after it is lifted */
+    lift(NULL, 0);
+    arcade_loop_begin(&ctx); /* the select screen: the stick */
+    TouchPoint rest = finger(3, lanes.stick.x + 0.6f * lanes.stick.r, lanes.stick.y); /* off the centre */
+    touch_frame(&rest, 1, NULL, 0);
+    arcade_poll(&in);
+    expect("(the thumb rests on the stick of the screen before)", in.move_x != 0.0f);
+    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT); /* the run starts, with the thumb still down */
+    touch_frame(&rest, 1, NULL, 0);
+    arcade_poll(&in);
+    expect("a finger down when the buttons appear is not a step",
+           !in.left_pressed && !in.right_pressed && in.move_x == 0.0f);
+    lift(NULL, 0);
+    tap(3, lanes.stick.x, lanes.stick.y, NULL, 0);
+    arcade_poll(&in);
+    expect("... until it is lifted and lands again", in.left_pressed);
+    lift(NULL, 0);
+
+    /* a menu inside a game (Beat Dodge's song list): taps only, and "back" in the corner */
+    lift(NULL, 0);
+    for (int i = 0; i < 2 * ARC_FPS + 5; i++) /* a question about leaving, if one is open, has timed out */
+        lift(NULL, 0);
+    arcade_loop_begin(&ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER);
+    TouchLayout menu_pad;
+    touch_layout_fit(&menu_pad, TOUCH_SCHEME_POINTER, left, top, right, bottom);
+    lift(NULL, 0);
+    tap(0, pad.stick.x, pad.stick.y, NULL, 0); /* where the stick is in a game: here it is a song of a list */
+    arcade_poll(&in);
+    expect("in a menu a tap where the stick would be is a tap",
+           in.fire_pressed && in.aim_x == pad.stick.x && in.move_x == 0.0f && !in.left_pressed);
+    lift(NULL, 0);
+    tap(1, pad.action.x, pad.action.y, NULL, 0); /* ... and where the action button would be: PLAY */
+    arcade_poll(&in);
+    expect("... and so is one where the action button would be", in.fire_pressed && !in.action_pressed);
+    lift(NULL, 0);
+    tap(2, pad.keys.x, pad.keys.y, NULL, 0);
+    expect("a menu has no keyboard button", !arcade_osk_is_open());
+    lift(NULL, 0);
+    tap(3, menu_pad.back.x, menu_pad.back.y, NULL, 0);
+    arcade_poll(&in);
+    expect("back is in the corner and asks first", !arcade_key_pressed(KEY_ESCAPE) && !in.fire_pressed);
+    lift(NULL, 0);
+    tap(3, menu_pad.back.x, menu_pad.back.y, NULL, 0);
+    expect("... and leaves on the second tap", arcade_key_pressed(KEY_ESCAPE));
+    lift(NULL, 0);
+
+    /* the next loop (the menu, the next game) starts with the stick again */
+    arcade_loop_begin(&ctx);
+    tap(0, pad.stick.x + pad.stick.r, pad.stick.y, NULL, 0);
+    arcade_poll(&in);
+    expect("a new loop goes back to the stick", in.move_x > 0.9f);
 
     lift(NULL, 0);
     arcade_flush_input();

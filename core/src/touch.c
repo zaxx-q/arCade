@@ -5,8 +5,10 @@
 
 /* ---- layout ------------------------------------------------------------------------------------------- */
 
-#define EDGE 48.0f       /* distance from the window edge: clears rounded corners and camera cut-outs */
-#define STICK_R 84.0f    /* the stick's visible radius */
+#define EDGE 48.0f /* distance from the window edge: clears rounded corners and camera cut-outs */
+#define CORNER_GAP                                                                                           \
+    34.0f /* the same for the lone back button of a tap-only screen (it must not cover the menu) */
+#define STICK_R 84.0f    /* the stick's visible radius (and the two buttons of the left/right scheme) */
 #define ACTION_R 64.0f   /* the action button's radius */
 #define SMALL_R 28.0f    /* the back and keys buttons */
 #define BUTTON_GAP 30.0f /* between the stick / action button and the small button above it */
@@ -15,15 +17,21 @@
 #define DEADZONE 0.20f   /* the stick reads 0 closer to the centre than this (fraction of the radius) */
 #define DIR_ON 0.50f     /* the stick counts as pushed left/right/up/down beyond this */
 
-void touch_layout_fit(TouchLayout *l, float left, float top, float right, float bottom) {
+void touch_layout_fit(TouchLayout *l, TouchScheme scheme, float left, float top, float right, float bottom) {
     l->stick = (TouchCircle){left + EDGE + STICK_R, bottom - EDGE - STICK_R, STICK_R};
-    l->action = (TouchCircle){right - EDGE - ACTION_R, bottom - EDGE - ACTION_R - 20.0f, ACTION_R};
+    if (scheme == TOUCH_SCHEME_LEFT_RIGHT) /* the mirror image of the left button */
+        l->action = (TouchCircle){right - EDGE - STICK_R, bottom - EDGE - STICK_R, STICK_R};
+    else
+        l->action = (TouchCircle){right - EDGE - ACTION_R, bottom - EDGE - ACTION_R - 20.0f, ACTION_R};
     /* back and keys sit above the stick and the action button, where the thumbs rest. The top of the screen
      * is the games' (title bar, lives, scores, help text) and stays free. */
     float back_y = l->stick.y - l->stick.r - BUTTON_GAP - SMALL_R;
     float keys_y = l->action.y - l->action.r - BUTTON_GAP - SMALL_R;
     l->back = (TouchCircle){left + EDGE + SMALL_R, arc_maxf(back_y, top + SMALL_R), SMALL_R};
     l->keys = (TouchCircle){right - EDGE - SMALL_R, arc_maxf(keys_y, top + SMALL_R), SMALL_R};
+    if (scheme ==
+        TOUCH_SCHEME_POINTER) /* nothing else is drawn: back takes the corner, out of a menu's way */
+        l->back.y = bottom - CORNER_GAP - SMALL_R;
 }
 
 static bool in_circle(TouchCircle c, float grow, float x, float y) {
@@ -35,7 +43,7 @@ static bool in_circle(TouchCircle c, float grow, float x, float y) {
 
 void touch_init(TouchState *t) {
     memset(t, 0, sizeof(*t));
-    touch_layout_fit(&t->layout, 0.0f, 0.0f, (float)ARC_SCREEN_W, (float)ARC_SCREEN_H);
+    touch_layout_fit(&t->layout, t->scheme, 0.0f, 0.0f, (float)ARC_SCREEN_W, (float)ARC_SCREEN_H);
     t->aim_x = (float)ARC_SCREEN_W / 2.0f;
     t->aim_y = (float)ARC_SCREEN_H / 2.0f;
 }
@@ -45,6 +53,11 @@ void touch_release_all(TouchState *t) {
     memset(t->dir, 0, sizeof(t->dir));
     t->knob_x = t->knob_y = 0.0f;
     t->stick_on = t->action_on = false;
+}
+
+void touch_set_scheme(TouchState *t, TouchScheme scheme) {
+    t->scheme = scheme;
+    touch_release_all(t);
 }
 
 static int find_hold(const TouchState *t, int id) {
@@ -81,19 +94,21 @@ static void drop_lifted(TouchState *t, const TouchPoint *pts, int n) {
  */
 static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut *out) {
     const TouchLayout *l = &t->layout;
-    if (in_circle(l->stick, STICK_GRAB, p->x, p->y))
+    const bool pointer_only = t->scheme == TOUCH_SCHEME_POINTER; /* only `back` is a control */
+    if (!pointer_only && in_circle(l->stick, STICK_GRAB, p->x, p->y))
         return kind_held(t, TOUCH_STICK) ? TOUCH_IGNORED : TOUCH_STICK;
-    if (in_circle(l->action, BUTTON_GRAB, p->x, p->y)) {
+    if (!pointer_only && in_circle(l->action, BUTTON_GRAB, p->x, p->y)) {
         if (kind_held(t, TOUCH_ACTION))
             return TOUCH_IGNORED;
-        out->action_pressed = true;
+        if (t->scheme == TOUCH_SCHEME_STICK) /* in the left/right scheme it is the right button */
+            out->action_pressed = true;
         return TOUCH_ACTION;
     }
     if (in_circle(l->back, BUTTON_GRAB, p->x, p->y)) {
         out->back_pressed = true;
         return TOUCH_IGNORED; /* a button: it acts once, and the finger is no pointer afterwards */
     }
-    if (in_circle(l->keys, BUTTON_GRAB, p->x, p->y)) {
+    if (!pointer_only && in_circle(l->keys, BUTTON_GRAB, p->x, p->y)) {
         out->keys_pressed = true;
         return TOUCH_IGNORED;
     }
@@ -147,11 +162,13 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
         switch (t->hold[i].kind) {
         case TOUCH_STICK:
             t->stick_on = true;
-            read_stick(t, p, out);
+            if (t->scheme == TOUCH_SCHEME_STICK)
+                read_stick(t, p, out);
             break;
         case TOUCH_ACTION:
             t->action_on = true;
-            out->action = true;
+            if (t->scheme == TOUCH_SCHEME_STICK)
+                out->action = true;
             break;
         case TOUCH_POINTER:
             t->aim_x = p->x;
@@ -165,8 +182,21 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
     out->aim_x = t->aim_x;
     out->aim_y = t->aim_y;
 
-    /* one-shot direction presses: the frame the stick crosses the threshold */
-    bool dir[4] = {out->move_x<-DIR_ON, out->move_x> DIR_ON, out->move_y<-DIR_ON, out->move_y> DIR_ON};
+    bool dir[4];
+    if (t->scheme == TOUCH_SCHEME_LEFT_RIGHT) {
+        /* two buttons: each one steps once when its finger lands, whatever the other one is doing (a plain
+         * move_x would cancel out while both thumbs are down and lose the tap of the second) */
+        dir[0] = t->stick_on;
+        dir[1] = t->action_on;
+        dir[2] = dir[3] = false;
+        out->move_x = (dir[1] ? 1.0f : 0.0f) - (dir[0] ? 1.0f : 0.0f);
+    } else {
+        /* one-shot direction presses: the frame the stick crosses the threshold */
+        dir[0] = out->move_x < -DIR_ON;
+        dir[1] = out->move_x > DIR_ON;
+        dir[2] = out->move_y < -DIR_ON;
+        dir[3] = out->move_y > DIR_ON;
+    }
     out->left_pressed = dir[0] && !t->dir[0];
     out->right_pressed = dir[1] && !t->dir[1];
     out->up_pressed = dir[2] && !t->dir[2];

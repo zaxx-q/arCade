@@ -18,9 +18,9 @@ static TouchPoint at(int id, float x, float y) {
     return p;
 }
 
-static void test_layout_inside_window_and_apart(void) {
+static void check_layout(TouchScheme scheme) {
     TouchLayout l;
-    touch_layout_fit(&l, -160.0f, 0.0f, 1440.0f, 720.0f); /* a wider window than 16:9 */
+    touch_layout_fit(&l, scheme, -160.0f, 0.0f, 1440.0f, 720.0f); /* a wider window than 16:9 */
     const TouchCircle *all[4] = {&l.stick, &l.action, &l.back, &l.keys};
     for (int i = 0; i < 4; i++) {
         CHECK(all[i]->x - all[i]->r >= -160.0f);
@@ -37,6 +37,11 @@ static void test_layout_inside_window_and_apart(void) {
     CHECK(l.back.y + l.back.r < l.stick.y - l.stick.r); /* back and keys sit above the stick and the action */
     CHECK(l.keys.y + l.keys.r < l.action.y - l.action.r);
     CHECK(l.back.y > 100.0f); /* the top of the screen (title bar, lives, scores) is left to the games */
+}
+
+static void test_layout_inside_window_and_apart(void) {
+    check_layout(TOUCH_SCHEME_STICK);
+    check_layout(TOUCH_SCHEME_LEFT_RIGHT);
 }
 
 static void test_no_fingers_means_no_input(void) {
@@ -204,6 +209,148 @@ static void test_release_all_and_too_many_fingers(void) {
     CHECK_EQ_INT(st.hold_n, 0);
 }
 
+/* ---- the left/right scheme (lane games) ---- */
+
+static void setup_lr(void) {
+    touch_init(&st);
+    touch_set_scheme(&st, TOUCH_SCHEME_LEFT_RIGHT);
+    touch_layout_fit(&st.layout, TOUCH_SCHEME_LEFT_RIGHT, 0.0f, 0.0f, 1280.0f, 720.0f);
+}
+
+static void test_lr_layout_is_symmetric_and_big(void) {
+    setup_lr();
+    const TouchLayout *l = &st.layout;
+    CHECK_NEAR(l->stick.r, l->action.r, 0.001);
+    CHECK(l->stick.r >= 80.0f); /* thumb-sized: these are the only controls of the game */
+    CHECK_NEAR(l->stick.x, 1280.0f - l->action.x, 0.001); /* mirrored */
+    CHECK_NEAR(l->stick.y, l->action.y, 0.001);
+}
+
+static void test_lr_buttons_step_once_per_tap(void) {
+    setup_lr();
+    const TouchCircle lb = st.layout.stick, rb = st.layout.action;
+    TouchPoint p = at(1, lb.x, lb.y);
+    frame(&p, 1);
+    CHECK(out.left_pressed && !out.right_pressed);
+    CHECK(out.move_x < -0.99f && out.move_y == 0.0f);
+    CHECK(!out.action && !out.action_pressed && !out.fire && !out.fire_pressed);
+    frame(&p, 1); /* held: no second step */
+    CHECK(!out.left_pressed);
+    CHECK(out.move_x < -0.99f);
+    frame(NULL, 0);
+    CHECK(!out.left_pressed && out.move_x == 0.0f);
+    p = at(1, lb.x, lb.y);
+    frame(&p, 1);
+    CHECK(out.left_pressed); /* the next tap steps again */
+    frame(NULL, 0);
+    p = at(2, rb.x, rb.y);
+    frame(&p, 1);
+    CHECK(out.right_pressed && !out.left_pressed);
+    CHECK(out.move_x > 0.99f);
+    CHECK(!out.action && !out.action_pressed); /* the right button is not the action button here */
+}
+
+static void test_lr_overlapping_thumbs_lose_no_tap(void) {
+    setup_lr();
+    const TouchCircle lb = st.layout.stick, rb = st.layout.action;
+    TouchPoint two[2] = {at(1, lb.x, lb.y), at(2, rb.x, rb.y)};
+    frame(two, 1); /* the left thumb is down */
+    CHECK(out.left_pressed);
+    frame(two, 2); /* the right thumb lands while the left one is still down */
+    CHECK(out.right_pressed && !out.left_pressed);
+    CHECK_NEAR(out.move_x, 0.0f, 0.001); /* both held: they cancel as a direction ... */
+    frame(&two[1], 1);                   /* left lifted, right still held */
+    CHECK(!out.right_pressed && !out.left_pressed);
+    CHECK(out.move_x > 0.99f);
+}
+
+static void test_lr_a_tap_elsewhere_is_the_pointer(void) {
+    setup_lr();
+    TouchPoint p = at(3, 640.0f, 300.0f); /* in the middle: a lane */
+    frame(&p, 1);
+    CHECK(out.fire && out.fire_pressed);
+    CHECK_NEAR(out.aim_x, 640.0f, 0.01);
+    CHECK(out.move_x == 0.0f && !out.left_pressed && !out.right_pressed);
+    p = at(3, 400.0f, 300.0f); /* slides */
+    frame(&p, 1);
+    CHECK(out.fire && !out.fire_pressed);
+    CHECK_NEAR(out.aim_x, 400.0f, 0.01);
+}
+
+static void test_lr_a_finger_sliding_onto_a_button_does_not_press_it(void) {
+    setup_lr();
+    const TouchCircle lb = st.layout.stick;
+    TouchPoint p = at(4, 640.0f, 300.0f);
+    frame(&p, 1);
+    p = at(4, lb.x, lb.y);
+    frame(&p, 1);
+    CHECK(!out.left_pressed && out.move_x == 0.0f);
+}
+
+static void test_changing_scheme_forgets_the_fingers(void) {
+    setup();
+    const TouchCircle s = st.layout.stick;
+    TouchPoint p = at(1, s.x + s.r, s.y);
+    frame(&p, 1);
+    CHECK(out.move_x > 0.9f);
+    touch_set_scheme(&st, TOUCH_SCHEME_LEFT_RIGHT);
+    CHECK(st.hold_n == 0 && !st.stick_on && st.knob_x == 0.0f);
+    CHECK(st.scheme == TOUCH_SCHEME_LEFT_RIGHT);
+}
+
+/* ---- the pointer scheme (menus: only "back" is a control) -------------------------------------------- */
+
+static void setup_pointer(void) {
+    setup();
+    touch_set_scheme(&st, TOUCH_SCHEME_POINTER);
+    touch_layout_fit(&st.layout, TOUCH_SCHEME_POINTER, 0.0f, 0.0f, 1280.0f, 720.0f);
+}
+
+static void test_pointer_layout_keeps_back_in_the_corner(void) {
+    setup_pointer();
+    const TouchCircle b = st.layout.back;
+    CHECK(b.x - b.r >= 0.0f && b.y - b.r >= 0.0f);
+    CHECK(b.x + b.r <= 1280.0f && b.y + b.r <= 720.0f);
+    CHECK(b.x < 200.0f && b.y > 560.0f); /* bottom left */
+    TouchLayout wide;                    /* a window wider than 16:9 */
+    touch_layout_fit(&wide, TOUCH_SCHEME_POINTER, -160.0f, 0.0f, 1440.0f, 720.0f);
+    CHECK(wide.back.x - wide.back.r >= -160.0f);
+}
+
+static void test_pointer_scheme_everything_but_back_is_a_tap(void) {
+    setup_pointer();
+    /* where the stick, the action button and the keys button are in the stick scheme: now just the menu */
+    TouchLayout stick_scheme;
+    touch_layout_fit(&stick_scheme, TOUCH_SCHEME_STICK, 0.0f, 0.0f, 1280.0f, 720.0f);
+    const TouchCircle spots[3] = {stick_scheme.stick, stick_scheme.action, stick_scheme.keys};
+    for (int i = 0; i < 3; i++) {
+        TouchPoint p = at(i + 1, spots[i].x + 0.5f * spots[i].r, spots[i].y);
+        frame(&p, 1);
+        CHECK(out.fire && out.fire_pressed);
+        CHECK_NEAR(out.aim_x, spots[i].x + 0.5f * spots[i].r, 0.01);
+        CHECK(out.move_x == 0.0f && !out.action && !out.action_pressed && !out.keys_pressed);
+        CHECK(!st.stick_on && !st.action_on);
+        frame(NULL, 0);
+    }
+}
+
+static void test_pointer_scheme_back_still_acts_once(void) {
+    setup_pointer();
+    const TouchCircle b = st.layout.back;
+    TouchPoint p = at(1, b.x, b.y);
+    frame(&p, 1);
+    CHECK(out.back_pressed && !out.fire && !out.fire_pressed);
+    frame(&p, 1);
+    CHECK(!out.back_pressed && !out.fire);
+    frame(NULL, 0);
+    /* a finger that slides onto back does not press it */
+    TouchPoint q = at(2, 640.0f, 300.0f);
+    frame(&q, 1);
+    q = at(2, b.x, b.y);
+    frame(&q, 1);
+    CHECK(!out.back_pressed);
+}
+
 int main(void) {
     RUN(test_layout_inside_window_and_apart);
     RUN(test_no_fingers_means_no_input);
@@ -218,5 +365,14 @@ int main(void) {
     RUN(test_a_second_pointer_finger_is_ignored);
     RUN(test_ids_may_be_reused_after_a_lift);
     RUN(test_release_all_and_too_many_fingers);
+    RUN(test_lr_layout_is_symmetric_and_big);
+    RUN(test_lr_buttons_step_once_per_tap);
+    RUN(test_lr_overlapping_thumbs_lose_no_tap);
+    RUN(test_lr_a_tap_elsewhere_is_the_pointer);
+    RUN(test_lr_a_finger_sliding_onto_a_button_does_not_press_it);
+    RUN(test_changing_scheme_forgets_the_fingers);
+    RUN(test_pointer_layout_keeps_back_in_the_corner);
+    RUN(test_pointer_scheme_everything_but_back_is_a_tap);
+    RUN(test_pointer_scheme_back_still_acts_once);
     return TEST_SUMMARY();
 }

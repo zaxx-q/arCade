@@ -560,6 +560,22 @@ bool bd_chart_plan(const bd_Song *song, int chart, int8_t *plan) {
     return true;
 }
 
+/* ------------------------------------------------------------------ lanes on the screen */
+float bd_lane_spacing(int lanes) {
+    return lanes <= 3 ? 220.0f : (lanes == 4 ? 190.0f : 165.0f);
+}
+
+float bd_lane_x(int lanes, int lane) {
+    return (float)ARC_SCREEN_W / 2.0f + ((float)lane - (float)(lanes - 1) / 2.0f) * bd_lane_spacing(lanes);
+}
+
+int bd_lane_at(int lanes, float x) {
+    if (lanes < 1)
+        return 0;
+    float k = (x - (float)ARC_SCREEN_W / 2.0f) / bd_lane_spacing(lanes) + (float)(lanes - 1) / 2.0f;
+    return arc_clampi((int)floorf(k + 0.5f), 0, lanes - 1); /* round to the nearest lane centre */
+}
+
 /* ------------------------------------------------------------------ the shared run (clock + lane) */
 void bd_run_start(bd_Run *r, const bd_Song *song, int chart) {
     if (&r->song != song) /* the caller may pass the copy this run already holds */
@@ -577,6 +593,7 @@ void bd_run_start(bd_Run *r, const bd_Song *song, int chart) {
     r->last_beat = -1;
     r->beat_event = false;
     r->lane = r->lanes / 2;
+    r->ptr_lane = -1;
     for (int l = 0; l < BD_MAX_LANES; l++)
         r->last_in_lane[l] = -1000.0f;
     r->last_in_lane[r->lane] = 0.0f;
@@ -609,6 +626,12 @@ void bd_run_tick(bd_Run *r, const ArcadeInput *in, float dt) {
         r->lane = arc_mini(r->lanes - 1, r->lane + 1);
     if (in->typed >= '1' && in->typed < '1' + r->lanes) /* direct lane keys: 1..N */
         r->lane = in->typed - '1';
+    /* the pointer: a mouse click or a finger on the lanes */
+    bool down = in->fire || in->fire_pressed;
+    int under = bd_lane_at(r->lanes, in->aim_x);
+    if (in->fire_pressed || (in->fire && r->ptr_lane >= 0 && under != r->ptr_lane))
+        r->lane = under;             /* landed on a lane, or slid into another one */
+    r->ptr_lane = down ? under : -1; /* (a button that was already held when the run began is not a tap) */
     r->last_in_lane[r->lane] = r->time;
 }
 
