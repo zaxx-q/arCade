@@ -32,7 +32,7 @@ Layar sentuh dipakai lewat lapisan yang sama untuk semua game (`core/src/touch.c
   - `TOUCH_SCHEME_POINTER` (layar yang isinya hanya ketukan, misalnya daftar lagu): tanpa joystick, tombol aksi, dan tombol keyboard, karena ketiganya menutupi menu dan menelan ketukan yang ditujukan ke menu. Hanya tombol kembali yang tersisa, di pojok kiri bawah.
 - Jari pertama yang menyentuh sebuah kontrol "memilikinya" sampai diangkat; jari kedua bebas dipakai kontrol lain (bergerak sambil menembak).
 - Tombol kembali meminta dua ketukan (ketukan pertama hanya bertanya, supaya tidak keluar karena salah sentuh).
-- Hub: ketuk item menu, ketuk petunjuk di bawah layar (L, N, B...), dan keyboard layar muncul untuk mengisi nama pemain.
+- Hub: ketuk item menu, ketuk petunjuk di bawah layar (L, N, B...), dan keyboard layar muncul untuk mengisi nama pemain. Daftar game **digeser dengan jari** (arsip yang sudah terbuka punya lebih dari 10 baris): sebuah sentuhan baru menjadi ketukan atau geseran setelah jari bergerak atau diangkat, jadi baris **dibuka saat jari diangkat** di baris yang sama dengan tempat jari mendarat, bukan saat menyentuh. Logikanya murni C di `core/src/listdrag.c` (diuji `tests/test_listdrag.c`); mouse memakai jalur yang sama di komputer.
 - Tombol Back Android diteruskan ke game sebagai `KEY_BACK` (sama dengan Esc).
 - Di komputer: `ARCADE_TOUCH_UI=1 build/dev/bin/arCade` memakai tampilan sentuh dengan mouse sebagai satu jari, tanpa perlu HP.
 

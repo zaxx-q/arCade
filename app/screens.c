@@ -14,6 +14,7 @@
 #include "app.h"
 #include "online.h"
 #include "arcade/gfx.h"
+#include "arcade/listdrag.h"
 #include "arcade/str.h"
 #include "arcade/version.h"
 
@@ -329,8 +330,9 @@ static void draw_scrollbar(const AppState *app, int first, int panel_bottom) {
     int top = LIST_Y + LIST_PAD, h = panel_bottom - LIST_PAD - top;
     int thumb_h = arc_maxi(h * MENU_VISIBLE / app->game_count, 18);
     int thumb_y = top + (h - thumb_h) * first / arc_maxi(app->game_count - MENU_VISIBLE, 1);
-    DrawRectangle(LIST_X + LIST_W - 10, top, 2, h, Fade(ARC_COL_DIM, 0.15f));
-    DrawRectangle(LIST_X + LIST_W - 10, thumb_y, 2, thumb_h, Fade(ARC_COL_DIM, 0.70f));
+    int w = arcade_touch_ui() ? 4 : 2; /* a finger can see a fatter one */
+    DrawRectangle(LIST_X + LIST_W - 12, top, w, h, Fade(ARC_COL_DIM, 0.15f));
+    DrawRectangle(LIST_X + LIST_W - 12, thumb_y, w, thumb_h, Fade(ARC_COL_DIM, 0.70f));
 }
 
 static void draw_menu_view(const AppState *app, int first, float t) {
@@ -357,6 +359,8 @@ static void draw_menu_view(const AppState *app, int first, float t) {
         if (app->game_count > MENU_VISIBLE)
             draw_scrollbar(app, first, panel_bottom);
 
+        if (arcade_touch_ui() && app->game_count > MENU_VISIBLE && app->archive_toast <= 0.0f)
+            gfx_text("drag the list to scroll", LIST_X + 8, panel_bottom + 12, 15, ARC_COL_DIM);
         if (app->archive_toast > 0.0f) { /* the reward for filling the vault: says what just happened */
             float a = arc_minf(1.0f, app->archive_toast / 0.8f);
             const char *msg = TextFormat("archive open: %d more games", app->deferred_count);
@@ -416,7 +420,10 @@ Screen screen_menu(AppState *app) {
     bool flying = false;     /* the menu is hidden and the player flies the city behind it */
     bool click_held = false; /* the click that hid the menu is still down, and has not moved yet */
     Vector2 click_at = {0.0f, 0.0f};
+    ListDrag drag; /* the press on the list: a tap (opens on release) or a drag (scrolls) */
+    list_drag_init(&drag);
     arcade_flush_input();
+    drag.was_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT); /* a finger still down from before is not a press */
     backdrop_set_flying(false); /* arriving (or coming back from a game): the menu is up, the drone flies */
     g_panel_h =
         panel_target_h(app, first); /* coming back from a game: no unfolding, just the panel as it was */
@@ -478,6 +485,22 @@ Screen screen_menu(AppState *app) {
         bool over_panel = CheckCollisionPointRec(m, panel_zone);
         int hover = row_at(app, first, m);
 
+        /* A press on the list is a tap or a drag, and nothing tells which until the finger moves or lifts: so
+         * a row opens when the finger lifts over the row it landed on, and a drag scrolls the list instead.
+         */
+        ListDragOut dr = {first, false, -1};
+        if (app->game_count > 0) {
+            dr = list_drag_step(&drag, IsMouseButtonDown(MOUSE_BUTTON_LEFT), over_panel, m.y, hover, first,
+                                arc_maxi(app->game_count - MENU_VISIBLE, 0), (float)ROW_H, LIST_DRAG_SLOP);
+            if (dr.first != first) {
+                first = dr.first;
+                /* keep the highlighted row inside the window, or first_for() below would pull the list back
+                 */
+                app->selected = arc_clampi(app->selected, first, first + window_rows(app) - 1);
+                hover = row_at(app, first, m);
+            }
+        }
+
         /* selection: keyboard, mouse wheel, hover */
         if (app->game_count > 0) {
             if (arcade_key_pressed(KEY_DOWN) || arcade_key_pressed(KEY_S))
@@ -494,10 +517,10 @@ Screen screen_menu(AppState *app) {
             first = first_for(app, first);
         }
 
-        if (app->game_count > 0 && (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_KP_ENTER) ||
-                                    (hover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))) {
-            if (hover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-                app->selected = hover;
+        if (app->game_count > 0 &&
+            (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_KP_ENTER) || dr.tapped_row >= 0)) {
+            if (dr.tapped_row >= 0)
+                app->selected = dr.tapped_row;
             app->launch = app->games[app->selected];
             return SCR_LAUNCH;
         }
@@ -522,7 +545,8 @@ Screen screen_menu(AppState *app) {
             click_at = m;
         }
 
-        bool paint = !over_panel && !over_switch;
+        bool paint =
+            !over_panel && !over_switch && !drag.active; /* a drag that began on the list is not sand */
         backdrop_update(paint && IsMouseButtonDown(MOUSE_BUTTON_LEFT),
                         paint && IsMouseButtonDown(MOUSE_BUTTON_RIGHT), (int)m.x, (int)m.y);
 
