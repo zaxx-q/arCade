@@ -128,6 +128,15 @@ rc=$?
 if [ "$rc" -eq 0 ]; then ok; else bad "the expected certificate (with colons, upper case) was refused: $out"; fi
 expect_has "expected key" "signed with the expected key" "$out"
 
+# the real tools print a few things differently from what the documentation suggests (found by the first CI run):
+# newer aapt2 may say minSdkVersion, and zipalign of build-tools 35 spells "succesful" with one s
+sed -i "s/^sdkVersion:'26'/minSdkVersion:'26'/" "$TMP/badging"
+sed -i 's/Verification successful/Verification succesful/' "$TMP/align"
+out="$(run)"
+rc=$?
+if [ "$rc" -eq 0 ]; then ok; else bad "minSdkVersion / 'succesful' variants refused (exit $rc): $out"; fi
+good_files
+
 # ---- each check on its own -----------------------------------------------------------------------------
 case_fails() { # name expected-message [args for run]
   local name="$1" msg="$2" out rc
@@ -143,6 +152,8 @@ sed -i "s/versionCode='1002003'/versionCode='1002004'/" "$TMP/badging"
 case_fails "wrong versionCode" "FAIL: package io.github.zaxx_q.arcade"
 sed -i "s/name='io.github.zaxx_q.arcade'/name='com.example.other'/" "$TMP/badging"
 case_fails "wrong package" "FAIL: package io.github.zaxx_q.arcade"
+sed -i "s/^sdkVersion:'26'/sdkVersion:'21'/" "$TMP/badging"
+case_fails "wrong minSdk" "FAIL: minSdk 26"
 sed -i "s/targetSdkVersion:'35'/targetSdkVersion:'36'/" "$TMP/badging"
 case_fails "wrong targetSdk" "FAIL: targetSdk 35"
 sed -i "s/native-code: 'arm64-v8a'/native-code: 'arm64-v8a' 'x86_64'/" "$TMP/badging"

@@ -100,7 +100,7 @@ gh variable set ARCADE_KEY_SHA256 --body "<sidik jari SHA256 di atas>"
 
 APK ini ditulis di lingkungan yang tidak bisa mengunduh NDK maupun Android SDK, jadi **belum pernah dikompilasi dengan NDK asli dan belum pernah dijalankan di HP atau emulator**. Yang sudah diperiksa: logika sentuh (tes unit), tampilan sentuh di smoke test headless dengan jari skrip, konfigurasi CMake terhadap NDK tiruan, sintaks sumber Android dengan `-Werror`, dan seluruh skrip paket dengan tool tiruan. Yang hanya bisa dibuktikan oleh run CI pertama dan sebuah HP:
 
-1. `Actions -> Android -> Run workflow`: apakah NDK mengompilasi dan menautkan `libarcade.so`, apakah `tools/verify_apk.sh` lolos dengan aapt2, apksigner, dan zipalign asli (format keluaran `aapt2 dump badging` dan daftar library yang dibutuhkan ditebak dari dokumentasi; kalau satu pemeriksaan salah, lognya menunjukkan teks sebenarnya).
+1. `Actions -> Android -> Run workflow`: apakah NDK mengompilasi dan menautkan `libarcade.so`, apakah `tools/verify_apk.sh` lolos dengan aapt2, apksigner, dan zipalign asli (pemeriksaan ini sudah sekali menyesuaikan format keluaran tool asli; bila satu salah lagi, lognya menunjukkan teks sebenarnya).
 2. Pasang APK di HP: apakah aplikasi terbuka (tidak langsung tertutup), tampil landscape layar penuh tanpa area hitam yang salah, sentuhan dan keyboard layar bekerja, suara jalan, dan berhenti saat aplikasi di latar belakang.
 3. Periksa `adb logcat` bila gagal: `UnsatisfiedLinkError` berarti library atau simbol yang hilang; "dlopen failed ... page size" berarti alignment 16 KB.
 4. Dugaan yang perlu dikonfirmasi saat kompilasi pertama: `minSdk 26` cukup untuk `ALooper_pollOnce` dan audio raylib, dan nama `GetAndroidApp()` yang diekspor raylib.
