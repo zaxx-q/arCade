@@ -127,6 +127,8 @@ static GameResult play(const GameContext *ctx) {
     static laser_mirrors_State s;
     laser_mirrors_init(&s, ctx->seed);
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* a tap on a mirror: no stick over the board's corner */
+    arcade_touch_keys("R");                    /* reset the mirrors */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

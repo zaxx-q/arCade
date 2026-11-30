@@ -264,6 +264,7 @@ void gfx_touch_flush(const ArcView *v) {
     t.view = *v;
     t.game = false;
     touch_set_scheme(&t.ts, TOUCH_SCHEME_STICK);
+    touch_set_keys(&t.ts, "");
     t.osk_open = false;
     t.zone_n = 0;
     t.text_n = 0;
@@ -276,6 +277,7 @@ void gfx_touch_game_begin(void) {
     if (!t.on)
         return;
     arcade_touch_scheme(TOUCH_SCHEME_STICK); /* every loop starts with the stick; a lane game asks for more */
+    arcade_touch_keys("");                   /* ... and without soft keys; a game asks for the ones it uses */
     if (t.game)
         return;
     t.game = true; /* a loop that starts again inside the same game keeps its fingers */
@@ -302,6 +304,8 @@ void gfx_touch_merge(ArcadeInput *in) {
     in->down_pressed = in->down_pressed || o->down_pressed;
     in->action = in->action || o->action;
     in->action_pressed = in->action_pressed || o->action_pressed;
+    if (o->typed != 0) /* a soft key: the same as typing its letter */
+        in->typed = o->typed;
     /* The pointer is a finger of its own. raylib's emulated mouse follows the FIRST finger, which may well be
      * the one on the stick, so it is not used at all. */
     in->aim_x = o->aim_x;
@@ -373,6 +377,16 @@ static void draw_controls(void) {
         DrawRectangle((int)k.x - 8, (int)k.y + 3, 16, 2, chev);
     }
 
+    /* soft keys: a lettered ring each, lit while a finger holds it */
+    for (int i = 0; i < t.ts.soft_n; i++) {
+        const TouchCircle k = l->key[i];
+        const bool lit = t.ts.soft_on[i];
+        char label[2] = {t.ts.soft[i], '\0'};
+        draw_button_ring(k, lit);
+        gfx_text_center(label, (int)k.x, (int)(k.y - 26.0f * 0.625f), 26,
+                        lit ? ARC_COL_TEXT : Fade(ARC_COL_TEXT, 0.80f));
+    }
+
     if (t.back_arm > 0) {                            /* what a second tap on back would do */
         const char *msg = "tap back again to leave"; /* next to the button, where the thumb is */
         int w = gfx_text_width(msg, 18) + 32;
@@ -429,6 +443,22 @@ void arcade_touch_scheme(TouchScheme scheme) {
     layout_refresh();
     /* The fingers that are down now (the one that tapped "Play" is still on the glass) are not presses of the
      * new controls: they are ignored until they are lifted. */
+    TouchPoint pts[TOUCH_MAX_POINTS];
+    int n = read_fingers(pts);
+    for (int i = 0; i < n; i++)
+        set_add(&t.skip, pts[i].id);
+}
+
+void arcade_touch_keys(const char *keys) {
+    if (!t.on)
+        return;
+    char before[TOUCH_MAX_KEYS + 1];
+    memcpy(before, t.ts.soft, sizeof(before));
+    touch_set_keys(&t.ts, keys);
+    if (strcmp(before, t.ts.soft) == 0)
+        return;
+    /* The fingers that are down now (the one that tapped "Play" may sit right where a soft key appears) are
+     * not presses of the new buttons: they are ignored until they are lifted. */
     TouchPoint pts[TOUCH_MAX_POINTS];
     int n = read_fingers(pts);
     for (int i = 0; i < n; i++)

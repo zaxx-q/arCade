@@ -7,6 +7,8 @@
  *   action  (bottom right)  -> action / action_pressed (Space / Enter)
  *   back    (above the stick)   -> "leave this game" (what Esc does on a computer)
  *   keys    (above the action) -> "show the on-screen keyboard" (the games' hotkeys: P, R, M ...)
+ *   soft keys (a column above `keys`) -> up to TOUCH_MAX_KEYS lettered buttons a game asks for ("RUC"): one
+ *                              tap = that character typed once, without opening the keyboard
  *   any other finger        -> the pointer: aim_x / aim_y and fire / fire_pressed (the left mouse button)
  *
  * That is the default scheme (TOUCH_SCHEME_STICK). A game whose only moves are "one step left" and "one step
@@ -20,6 +22,12 @@
  * stick, no action button, no keyboard button (they would sit on top of the menu and swallow the taps meant
  * for it). Only "back" stays, in the bottom left corner. Every other finger is the pointer.
  *
+ * A game that has a few hotkeys that matter (R = retry, P = pause) asks for them as soft keys. The buttons
+ * stand in a column on the right edge, clear of the thumbs' two resting places: above the keyboard button
+ * (where it exists), or where it would be on a tap-only screen. A soft key is a button like `back`: it acts
+ * when the finger lands, the finger is not a pointer afterwards, and a finger that slides onto it does not
+ * press it.
+ *
  * A finger belongs to the control it first landed on until it is lifted: a finger that slides out of the
  * stick keeps steering, and a finger that slides onto the action button does not press it. All positions are
  * design units (the 1280 x 720 canvas, see view.h); the raylib side converts window pixels before calling in.
@@ -30,6 +38,7 @@
 #include "arcade/common.h"
 
 #define TOUCH_MAX_POINTS 10 /* fingers followed at once; more are ignored */
+#define TOUCH_MAX_KEYS 4    /* soft keys a game can ask for at once */
 
 typedef struct TouchPoint {
     int id; /* the finger's number: the same finger keeps it from touch down to touch up */
@@ -48,17 +57,26 @@ typedef enum TouchScheme {
 
 typedef struct TouchLayout {
     TouchCircle stick, action, back, keys;
+    TouchCircle
+        key[TOUCH_MAX_KEYS]; /* the soft keys' places, bottom one first (the first `soft_n` are used) */
 } TouchLayout;
 
 /* Places the controls of `scheme` inside the window rectangle left..right, top..bottom (design units; they
  * can reach past the canvas on a window that is wider or taller than 16:9). */
 void touch_layout_fit(TouchLayout *l, TouchScheme scheme, float left, float top, float right, float bottom);
 
-typedef enum TouchKind { TOUCH_STICK = 1, TOUCH_ACTION, TOUCH_POINTER, TOUCH_IGNORED } TouchKind;
+typedef enum TouchKind {
+    TOUCH_STICK = 1,
+    TOUCH_ACTION,
+    TOUCH_POINTER,
+    TOUCH_SOFTKEY,
+    TOUCH_IGNORED
+} TouchKind;
 
 typedef struct TouchHold {
     int id;
     TouchKind kind;
+    int arg; /* TOUCH_SOFTKEY: which soft key */
 } TouchHold;
 
 typedef struct TouchState {
@@ -66,10 +84,13 @@ typedef struct TouchState {
     TouchLayout layout;
     TouchHold hold[TOUCH_MAX_POINTS]; /* the fingers on the glass and what each one is doing */
     int hold_n;
-    bool dir[4];              /* stick direction of the last frame: left, right, up, down */
-    float aim_x, aim_y;       /* where the pointer was last (stays when the finger is lifted) */
-    float knob_x, knob_y;     /* -1..1: where the stick's knob is, for drawing */
-    bool stick_on, action_on; /* a finger is holding the control, for drawing */
+    bool dir[4];                   /* stick direction of the last frame: left, right, up, down */
+    float aim_x, aim_y;            /* where the pointer was last (stays when the finger is lifted) */
+    float knob_x, knob_y;          /* -1..1: where the stick's knob is, for drawing */
+    bool stick_on, action_on;      /* a finger is holding the control, for drawing */
+    char soft[TOUCH_MAX_KEYS + 1]; /* the soft keys asked for: the characters they type */
+    int soft_n;
+    bool soft_on[TOUCH_MAX_KEYS]; /* a finger is holding that soft key, for drawing */
 } TouchState;
 
 /* What one frame of touches means. */
@@ -79,6 +100,7 @@ typedef struct TouchOut {
     bool action, action_pressed;
     bool back_pressed;
     bool keys_pressed;
+    int typed; /* the soft key that was pressed this frame (its character), 0 for none */
     float aim_x, aim_y;
     bool fire, fire_pressed;
 } TouchOut;
@@ -88,6 +110,12 @@ void touch_init(TouchState *t);
 /* Changes the scheme (the layout is re-fitted by the next touch_layout_fit). Forgets every finger: a thumb
  * that rests on the old stick must not become a button press. */
 void touch_set_scheme(TouchState *t, TouchScheme scheme);
+
+/* Sets the soft keys: each printable character of `keys` ("RUC") becomes one button that types it, in
+ * order from the bottom of the column up. At most TOUCH_MAX_KEYS (the rest are dropped); "" or NULL for none.
+ * A finger that holds a soft key of the old set stays down but is on nothing until it is lifted. Does not
+ * touch the scheme: the schemes only decide where the column starts. */
+void touch_set_keys(TouchState *t, const char *keys);
 
 /* One frame: `pts` are the fingers on the glass right now (n of them). */
 void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out);

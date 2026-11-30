@@ -351,6 +351,183 @@ static void test_pointer_scheme_back_still_acts_once(void) {
     CHECK(!out.back_pressed);
 }
 
+/* ---- soft keys (a game's few hotkeys as buttons) ------------------------------------------------------ */
+
+static void setup_keys(TouchScheme scheme, const char *keys) {
+    setup();
+    touch_set_scheme(&st, scheme);
+    touch_layout_fit(&st.layout, scheme, 0.0f, 0.0f, 1280.0f, 720.0f);
+    touch_set_keys(&st, keys);
+}
+
+static void check_soft_layout(TouchScheme scheme) {
+    TouchLayout l;
+    touch_layout_fit(&l, scheme, -160.0f, 0.0f, 1440.0f, 720.0f); /* a wider window than 16:9 */
+    for (int i = 0; i < TOUCH_MAX_KEYS; i++) {
+        const TouchCircle k = l.key[i];
+        CHECK(k.x - k.r >= -160.0f && k.x + k.r <= 1440.0f);
+        CHECK(k.y - k.r >= 100.0f && k.y + k.r <= 720.0f); /* the top of the screen is the games' */
+        CHECK_NEAR(k.x, l.keys.x, 0.01);                   /* one column on the right edge */
+        if (i > 0) {
+            CHECK(k.y < l.key[i - 1].y); /* the first one is the lowest */
+            /* the touch areas (the circle grown by the grab factor, 1.3) of neighbours stay apart */
+            CHECK(l.key[i - 1].y - k.y > 2.0f * k.r * 1.3f);
+        }
+        /* not on any other control (the stick and the action button only exist off the tap-only scheme) */
+        const TouchCircle *others[3] = {&l.back, &l.stick, &l.action};
+        for (int j = 0; j < 3; j++) {
+            float dx = k.x - others[j]->x, dy = k.y - others[j]->y, r = k.r * 1.3f + others[j]->r;
+            CHECK(dx * dx + dy * dy > r * r);
+        }
+    }
+    float dx = l.key[0].x - l.keys.x, dy = l.key[0].y - l.keys.y;
+    if (scheme == TOUCH_SCHEME_POINTER)
+        CHECK(dx * dx + dy * dy <
+              1.0f); /* a tap-only screen has no keyboard button: the first takes its place */
+    else
+        CHECK(l.key[0].y < l.keys.y - 2.0f * l.keys.r * 1.3f); /* above the keyboard button, clear of it */
+}
+
+static void test_soft_key_layout_in_every_scheme(void) {
+    check_soft_layout(TOUCH_SCHEME_STICK);
+    check_soft_layout(TOUCH_SCHEME_LEFT_RIGHT);
+    check_soft_layout(TOUCH_SCHEME_POINTER);
+}
+
+static void test_soft_key_types_its_character_once(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "RUC");
+    const TouchCircle r = st.layout.key[0];
+    TouchPoint p = at(1, r.x, r.y);
+    frame(&p, 1);
+    CHECK(out.typed == 'R');
+    CHECK(st.soft_on[0] && !st.soft_on[1]); /* drawn lit while it is held */
+    CHECK(!out.fire && !out.fire_pressed && !out.keys_pressed && !out.back_pressed && !out.action);
+    frame(&p, 1);
+    CHECK(out.typed == 0); /* held: it does not type again */
+    CHECK(st.soft_on[0]);
+    frame(NULL, 0);
+    CHECK(out.typed == 0 && !st.soft_on[0]);
+    frame(&p, 1);
+    CHECK(out.typed == 'R'); /* the next tap types again */
+}
+
+static void test_each_soft_key_types_its_own_character(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "RUC");
+    const char want[3] = {'R', 'U', 'C'};
+    for (int i = 0; i < 3; i++) {
+        TouchPoint p = at(i + 1, st.layout.key[i].x, st.layout.key[i].y);
+        frame(&p, 1);
+        CHECK(out.typed == want[i]);
+        frame(NULL, 0);
+    }
+    /* the slot after the last one is not a button: it is the pointer */
+    TouchPoint q = at(9, st.layout.key[3].x, st.layout.key[3].y);
+    frame(&q, 1);
+    CHECK(out.typed == 0 && out.fire_pressed);
+}
+
+static void test_soft_keys_work_in_every_scheme(void) {
+    const TouchScheme all[3] = {TOUCH_SCHEME_STICK, TOUCH_SCHEME_LEFT_RIGHT, TOUCH_SCHEME_POINTER};
+    for (int i = 0; i < 3; i++) {
+        setup_keys(all[i], "P");
+        TouchPoint p = at(1, st.layout.key[0].x, st.layout.key[0].y);
+        frame(&p, 1);
+        CHECK(out.typed == 'P');
+        CHECK(!out.fire && !out.fire_pressed); /* a button, not a tap on the field */
+        frame(NULL, 0);
+    }
+}
+
+static void test_without_soft_keys_the_column_is_the_field(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "");
+    TouchPoint p = at(1, st.layout.key[0].x, st.layout.key[0].y);
+    frame(&p, 1);
+    CHECK(out.typed == 0 && out.fire_pressed);
+}
+
+static void test_a_finger_sliding_onto_a_soft_key_does_not_press_it(void) {
+    setup_keys(TOUCH_SCHEME_POINTER, "R");
+    TouchPoint p = at(1, 400.0f, 300.0f);
+    frame(&p, 1);
+    p = at(1, st.layout.key[0].x, st.layout.key[0].y);
+    frame(&p, 1);
+    CHECK(out.typed == 0 && !st.soft_on[0]);
+    /* and a finger that presses it and slides off is not a pointer either */
+    frame(NULL, 0);
+    p = at(2, st.layout.key[0].x, st.layout.key[0].y);
+    frame(&p, 1);
+    CHECK(out.typed == 'R');
+    p = at(2, 400.0f, 300.0f);
+    frame(&p, 1);
+    CHECK(!out.fire && !out.fire_pressed);
+}
+
+static void test_a_soft_key_does_not_disturb_the_stick(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "RUC");
+    const TouchCircle s = st.layout.stick;
+    TouchPoint two[2] = {at(1, s.x + s.r, s.y), at(2, st.layout.key[0].x, st.layout.key[0].y)};
+    frame(two, 2);
+    CHECK(out.typed == 'R' && out.move_x > 0.9f); /* one thumb steers, the other taps R */
+    frame(&two[0], 1);                            /* R lifted, the stick is still held */
+    CHECK(out.typed == 0 && out.move_x > 0.9f);
+}
+
+static void test_two_soft_keys_at_once(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "RUC");
+    TouchPoint two[2] = {at(1, st.layout.key[0].x, st.layout.key[0].y),
+                         at(2, st.layout.key[2].x, st.layout.key[2].y)};
+    frame(two, 2);
+    CHECK(out.typed == 'R' || out.typed == 'C'); /* one character per frame is what ArcadeInput carries */
+    CHECK(st.soft_on[0] && st.soft_on[2] && !st.soft_on[1]);
+}
+
+static void test_set_keys_cleans_the_list(void) {
+    setup();
+    touch_set_keys(&st, "A B\tC\x01"
+                        "DEFG");
+    CHECK(st.soft_n == TOUCH_MAX_KEYS); /* spaces and control characters are skipped, the rest is cut */
+    CHECK(st.soft[0] == 'A' && st.soft[1] == 'B' && st.soft[2] == 'C' && st.soft[3] == 'D');
+    CHECK(st.soft[4] == '\0');
+    touch_set_keys(&st, "+-");
+    CHECK(st.soft_n == 2 && st.soft[0] == '+' && st.soft[1] == '-'); /* any printable character */
+    touch_set_keys(&st, NULL);
+    CHECK(st.soft_n == 0 && st.soft[0] == '\0');
+    touch_set_keys(&st, "\xC3\xA9"); /* not ASCII: ArcadeInput.typed cannot carry it */
+    CHECK(st.soft_n == 0);
+}
+
+static void test_changing_the_soft_keys_leaves_the_finger_on_nothing(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "RUC");
+    TouchPoint p = at(1, st.layout.key[1].x, st.layout.key[1].y);
+    frame(&p, 1);
+    CHECK(out.typed == 'U' && st.soft_on[1]);
+    touch_set_keys(&st, "P"); /* the next game, with the thumb still down */
+    frame(&p, 1);
+    CHECK(out.typed == 0 && !out.fire && !out.fire_pressed && !st.soft_on[0] && !st.soft_on[1]);
+    frame(NULL, 0);
+    p = at(1, st.layout.key[0].x, st.layout.key[0].y);
+    frame(&p, 1);
+    CHECK(out.typed == 'P'); /* after the lift it counts again */
+
+    /* a set of the same size: the old finger must not light the new key that happens to be under it */
+    touch_set_keys(&st, "RUC");
+    p = at(2, st.layout.key[1].x, st.layout.key[1].y);
+    frame(&p, 1);
+    touch_set_keys(&st, "PQS");
+    frame(&p, 1);
+    CHECK(out.typed == 0 && !st.soft_on[1]);
+}
+
+static void test_a_scheme_change_forgets_a_held_soft_key(void) {
+    setup_keys(TOUCH_SCHEME_STICK, "R");
+    TouchPoint p = at(1, st.layout.key[0].x, st.layout.key[0].y);
+    frame(&p, 1);
+    CHECK(st.soft_on[0]);
+    touch_set_scheme(&st, TOUCH_SCHEME_POINTER);
+    CHECK(!st.soft_on[0]); /* the soft keys themselves stay: the game asked for them, not for a scheme */
+    CHECK(st.soft_n == 1);
+}
+
 int main(void) {
     RUN(test_layout_inside_window_and_apart);
     RUN(test_no_fingers_means_no_input);
@@ -374,5 +551,16 @@ int main(void) {
     RUN(test_pointer_layout_keeps_back_in_the_corner);
     RUN(test_pointer_scheme_everything_but_back_is_a_tap);
     RUN(test_pointer_scheme_back_still_acts_once);
+    RUN(test_soft_key_layout_in_every_scheme);
+    RUN(test_soft_key_types_its_character_once);
+    RUN(test_each_soft_key_types_its_own_character);
+    RUN(test_soft_keys_work_in_every_scheme);
+    RUN(test_without_soft_keys_the_column_is_the_field);
+    RUN(test_a_finger_sliding_onto_a_soft_key_does_not_press_it);
+    RUN(test_a_soft_key_does_not_disturb_the_stick);
+    RUN(test_two_soft_keys_at_once);
+    RUN(test_set_keys_cleans_the_list);
+    RUN(test_changing_the_soft_keys_leaves_the_finger_on_nothing);
+    RUN(test_a_scheme_change_forgets_a_held_soft_key);
     return TEST_SUMMARY();
 }

@@ -133,6 +133,12 @@ bool arcade_touch_ui(void);
  * right" asks for TOUCH_SCHEME_LEFT_RIGHT right after arcade_loop_begin(), and a menu that is all taps asks
  * for TOUCH_SCHEME_POINTER (nothing but "back" on top of it). Nothing happens on a computer. */
 void arcade_touch_scheme(TouchScheme scheme);
+/* Soft keys: small lettered round buttons on the right edge, one per character of `keys` (at most 4, the
+ * first is the lowest: "RUC"), that type that character when tapped, with no keyboard on the screen. A game
+ * whose hotkeys matter (R = retry, P = pause) asks for them right after arcade_loop_begin(); every loop
+ * starts with none. They arrive as ArcadeInput.typed, exactly like the key on a computer, so the game reads
+ * nothing new. Works with every scheme; nothing happens on a computer. */
+void arcade_touch_keys(const char *keys);
 /* IsKeyPressed(), or a tap on a zone registered for that key, or the on-screen keyboard's Enter/Backspace.
  * KEY_ESCAPE is also pressed by the Android back key. */
 bool arcade_key_pressed(int key);

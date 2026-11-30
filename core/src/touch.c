@@ -12,6 +12,7 @@
 #define ACTION_R 64.0f   /* the action button's radius */
 #define SMALL_R 28.0f    /* the back and keys buttons */
 #define BUTTON_GAP 30.0f /* between the stick / action button and the small button above it */
+#define KEY_GAP 18.0f    /* between two soft keys (twice the grab growth keeps their touch areas apart) */
 #define STICK_GRAB 1.35f /* a finger landing within this many radii of the stick centre takes the stick */
 #define BUTTON_GRAB 1.3f /* the same for the round buttons: a thumb is bigger than the drawing */
 #define DEADZONE 0.20f   /* the stick reads 0 closer to the centre than this (fraction of the radius) */
@@ -32,6 +33,14 @@ void touch_layout_fit(TouchLayout *l, TouchScheme scheme, float left, float top,
     if (scheme ==
         TOUCH_SCHEME_POINTER) /* nothing else is drawn: back takes the corner, out of a menu's way */
         l->back.y = bottom - CORNER_GAP - SMALL_R;
+
+    /* The soft keys: a column on the right edge, in the keyboard button's line. They start above that button;
+     * a tap-only screen has none, so the first soft key takes its place. The thumbs' resting places (the
+     * corners, and the top of the screen with the games' own text) stay free. */
+    const float pitch = 2.0f * SMALL_R + KEY_GAP;
+    const float first = scheme == TOUCH_SCHEME_POINTER ? 0.0f : 1.0f;
+    for (int i = 0; i < TOUCH_MAX_KEYS; i++)
+        l->key[i] = (TouchCircle){l->keys.x, l->keys.y - ((float)i + first) * pitch, SMALL_R};
 }
 
 static bool in_circle(TouchCircle c, float grow, float x, float y) {
@@ -53,6 +62,21 @@ void touch_release_all(TouchState *t) {
     memset(t->dir, 0, sizeof(t->dir));
     t->knob_x = t->knob_y = 0.0f;
     t->stick_on = t->action_on = false;
+    memset(t->soft_on, 0, sizeof(t->soft_on));
+}
+
+void touch_set_keys(TouchState *t, const char *keys) {
+    t->soft_n = 0;
+    t->soft[0] = '\0';
+    for (const char *c = keys; c != NULL && *c != '\0' && t->soft_n < TOUCH_MAX_KEYS; c++)
+        if ((unsigned char)*c > ' ' && (unsigned char)*c < 127) /* what ArcadeInput.typed can carry */
+            t->soft[t->soft_n++] = *c;
+    t->soft[t->soft_n] = '\0';
+    memset(t->soft_on, 0, sizeof(t->soft_on));
+    for (int i = 0; i < t->hold_n;
+         i++) /* a finger on a soft key of the old set is on nothing now, and stays so */
+        if (t->hold[i].kind == TOUCH_SOFTKEY)
+            t->hold[i].kind = TOUCH_IGNORED;
 }
 
 void touch_set_scheme(TouchState *t, TouchScheme scheme) {
@@ -92,7 +116,7 @@ static void drop_lifted(TouchState *t, const TouchPoint *pts, int n) {
 
 /* A finger that has just landed: what is it? Fills the "pressed" fields of `out` for buttons and the pointer.
  */
-static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut *out) {
+static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut *out, int *arg) {
     const TouchLayout *l = &t->layout;
     const bool pointer_only = t->scheme == TOUCH_SCHEME_POINTER; /* only `back` is a control */
     if (!pointer_only && in_circle(l->stick, STICK_GRAB, p->x, p->y))
@@ -112,6 +136,12 @@ static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut
         out->keys_pressed = true;
         return TOUCH_IGNORED;
     }
+    for (int i = 0; i < t->soft_n; i++) /* a soft key works in every scheme */
+        if (in_circle(l->key[i], BUTTON_GRAB, p->x, p->y)) {
+            out->typed = (unsigned char)t->soft[i];
+            *arg = i;
+            return TOUCH_SOFTKEY; /* held, so it can be drawn lit; it is no pointer */
+        }
     if (kind_held(t, TOUCH_POINTER))
         return TOUCH_IGNORED; /* one pointer is enough */
     out->fire_pressed = true;
@@ -146,14 +176,17 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
     for (int i = 0; i < n; i++) {
         if (find_hold(t, pts[i].id) >= 0 || t->hold_n >= TOUCH_MAX_POINTS)
             continue;
+        int arg = 0;
         t->hold[t->hold_n].id = pts[i].id;
-        t->hold[t->hold_n].kind = classify_new(t, &pts[i], out);
+        t->hold[t->hold_n].kind = classify_new(t, &pts[i], out, &arg);
+        t->hold[t->hold_n].arg = arg;
         t->hold_n++;
     }
 
     /* what the fingers that are held say right now */
     t->knob_x = t->knob_y = 0.0f;
     t->stick_on = t->action_on = false;
+    memset(t->soft_on, 0, sizeof(t->soft_on));
     out->fire = false;
     for (int i = 0; i < t->hold_n; i++) {
         const TouchPoint *p = find_point(pts, n, t->hold[i].id);
@@ -169,6 +202,10 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
             t->action_on = true;
             if (t->scheme == TOUCH_SCHEME_STICK)
                 out->action = true;
+            break;
+        case TOUCH_SOFTKEY:
+            if (t->hold[i].arg >= 0 && t->hold[i].arg < t->soft_n)
+                t->soft_on[t->hold[i].arg] = true;
             break;
         case TOUCH_POINTER:
             t->aim_x = p->x;

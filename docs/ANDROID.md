@@ -9,7 +9,7 @@ arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, ta
 | Hasil | `arCade-vX.Y.Z-android-arm64.apk` di halaman Releases (satu file, seperti build Linux dan Windows) |
 | Perangkat | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung) |
 | Orientasi | landscape (kedua arah), layar penuh |
-| Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` ikut terbangun tetapi **belum punya kontrol sentuh** (arsip tetap terkunci sampai vault terisi) |
+| Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` (arsip, terkunci sampai vault terisi) ikut terbangun dan hampir semuanya sudah punya kontrol sentuh; **sandbox** dan **Synthwave City** belum (fase 3c dan 3d) |
 | Leaderboard online | **menyala** (fase 5, belum diuji di HP): libcurl + mbedTLS statis, sertifikat Mozilla di dalam aplikasi, izin INTERNET. Lihat [bawah](#leaderboard-online-di-android) |
 | Skor | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall |
 | Identitas aplikasi | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`) |
@@ -30,6 +30,7 @@ Layar sentuh dipakai lewat lapisan yang sama untuk semua game (`core/src/touch.c
 - Setiap loop game memulai dengan skema bawaan; sebuah game bisa meminta skema lain lewat `arcade_touch_scheme()` tepat setelah `arcade_loop_begin()`:
   - `TOUCH_SCHEME_LEFT_RIGHT` (game lane: Beat Dodge dan Beat Catch): joystick menjadi tombol panah **kiri** dan tombol aksi menjadi tombol panah **kanan**, sama besar dan di dua sisi layar tempat jempol berada. Satu ketukan = satu langkah (sama dengan tombol panah di keyboard); dua jempol sekaligus tidak menghilangkan ketukan. Ketuk sebuah lane (di mana saja pada layar) untuk langsung loncat ke lane itu, seperti tombol angka; jari yang digeser ke lane lain ikut pindah.
   - `TOUCH_SCHEME_POINTER` (layar yang isinya hanya ketukan, misalnya daftar lagu): tanpa joystick, tombol aksi, dan tombol keyboard, karena ketiganya menutupi menu dan menelan ketukan yang ditujukan ke menu. Hanya tombol kembali yang tersisa, di pojok kiri bawah.
+- **Tombol huruf** (`arcade_touch_keys("RUC")`, dipanggil game tepat setelah `arcade_loop_begin()`; paling banyak 4, yang pertama paling bawah): lingkaran kecil berhuruf di tepi kanan layar, dalam satu kolom tepat di atas tombol keyboard (di layar ketukan, yang pertama menempati tempat tombol keyboard). Satu ketukan = huruf itu "diketik" sekali, persis seperti papan ketik (masuk sebagai `ArcadeInput.typed`), tanpa membuka keyboard layar; game tidak perlu membaca apa pun yang baru. Berlaku di semua skema, dan setiap loop mulai tanpa tombol huruf. Seperti tombol kembali: bekerja saat jari mendarat, jarinya bukan penunjuk sesudahnya, dan jari yang digeser ke atasnya tidak menekannya. Di layar 16:9 kolom ini menutupi sedikit tepi kanan area main; di layar yang lebih lebar (hampir semua HP) kolomnya berada di samping area main.
 - Jari pertama yang menyentuh sebuah kontrol "memilikinya" sampai diangkat; jari kedua bebas dipakai kontrol lain (bergerak sambil menembak).
 - Tombol kembali meminta dua ketukan (ketukan pertama hanya bertanya, supaya tidak keluar karena salah sentuh).
 - Hub: ketuk item menu, ketuk petunjuk di bawah layar (L, N, B...), dan keyboard layar muncul untuk mengisi nama pemain. Daftar game **digeser dengan jari** (arsip yang sudah terbuka punya lebih dari 10 baris): sebuah sentuhan baru menjadi ketukan atau geseran setelah jari bergerak atau diangkat, jadi baris **dibuka saat jari diangkat** di baris yang sama dengan tempat jari mendarat, bukan saat menyentuh. Logikanya murni C di `core/src/listdrag.c` (diuji `tests/test_listdrag.c`); mouse memakai jalur yang sama di komputer.
@@ -122,7 +123,7 @@ Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 | 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai) | selesai | cepat |
 | 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | selesai, belum diuji di HP | ya |
 | 5 | Leaderboard online (libcurl + mbedTLS) | selesai, belum diuji di HP | ya |
-| 3b | Tombol pintas di layar ("soft key") untuk R, P, U, C dan sejenisnya | M | ya |
+| 3b | Tombol huruf di layar ("soft key") untuk R, P, U, C: ghost_loop, laser_mirrors, loop_lap | selesai, belum diuji di HP | ya |
 | 3c | Sandbox | M | ya |
 | 3d | Synthwave City dengan sentuhan (dua stik) | L | ya |
 
@@ -137,17 +138,17 @@ Hasil membaca kode dan melihat tangkapan layar dengan `ARCADE_TOUCH_UI=1`; **bel
 | beat_dodge | lane | `LEFT_RIGHT` + `POINTER` untuk pilih lagu | selesai |
 | different_color | ketuk kotak | `POINTER` | selesai |
 | gritty_golf | ketuk di mana saja; tombol L/R/P ada di panel kanan | `POINTER` | selesai (lingkaran kontrol tidak lagi menutupi tombol panel "restart" dan "finish") |
-| loop_lap | tahan jari di sisi kiri/kanan = BRAKE/GO; P = jeda | `POINTER` (+ soft key P di fase 3b) | selesai; jeda menunggu 3b |
+| loop_lap | tahan jari di sisi kiri/kanan = BRAKE/GO; P = jeda | `POINTER` + soft key P | selesai |
 | absorb_grow, echo_maze, time_shooter | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter) | `STICK` (bawaan) | diperiksa lewat tangkapan layar: tidak perlu diubah |
-| ghost_loop | stik + aksi; R, U, C untuk ulang/batal/hapus | `STICK` + soft key R U C | M |
-| laser_mirrors | ketuk cermin; R = reset | `POINTER` + soft key R | M: petak di kiri bawah tertutup stik |
+| ghost_loop | stik + aksi; R, U, C untuk ulang/batal/hapus | `STICK` + soft key R U C | selesai |
+| laser_mirrors | ketuk cermin; R = reset | `POINTER` + soft key R | selesai (petak di kiri bawah tidak lagi tertutup stik) |
 | bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | selesai |
 | master_juggler | geser jari = gerakkan trampolin | `STICK` (bawaan) | diperiksa: tetap bawaan, karena pilihan level awal memakai Up/Down yang hanya ada di stik; jari lain tetap menggerakkan trampolin lewat penunjuk |
 | post_it | miring dengan mouse; klik = jeda | bawaan (stik = miring, ketuk = jeda) | M: perlu keputusan |
 | sandbox | palet ketuk; klik kanan, roda, +/-, T X C R Spasi | `POINTER` + baris soft key | M |
 | synthwave_city | terbang bebas: WASD+QE, shift, seret = lihat, roda, banyak huruf | dua stik + tombol | L (setelah fase 4) |
 
-**Soft key** (usulan, belum ada): `arcade_touch_keys("RPU")` menggambar tombol bulat kecil berhuruf yang mengirim `typed`, sehingga game tidak perlu tahu soal papan ketik layar. Menambah fungsi baru di `gfx.h`, tidak mengubah `ArcadeInput` ataupun fungsi loop yang ada.
+**Soft key** (fase 3b, selesai): `arcade_touch_keys("RPU")` menggambar tombol bulat kecil berhuruf yang mengirim `typed`, sehingga game tidak perlu tahu soal papan ketik layar. Satu fungsi baru di `gfx.h`; `ArcadeInput` dan fungsi loop yang ada tidak berubah. Logikanya murni C di `core/src/touch.c` (diuji `tests/test_touch.c`); jari skripnya diperiksa di `--smoke all` (build headless). Yang belum diketahui sampai dicoba di HP: apakah kolom di tepi kanan terjangkau jempol dengan nyaman, dan apakah ukurannya (jari-jari 28, area sentuh 1,3 kali lebih besar) cukup untuk ketukan yang tepat.
 
 Catatan alat: pemeriksaan "jari skrip" di `arCade --smoke all` hanya berjalan di build headless (preset `headless`, yang dipakai CI); di build berjendela 25 pemeriksaannya gagal karena jari buatan hanya dibaca di build headless.
 

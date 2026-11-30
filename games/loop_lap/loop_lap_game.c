@@ -116,6 +116,7 @@ static GameResult play(const GameContext *ctx) {
     arcade_loop_begin(ctx);
     arcade_touch_scheme(
         TOUCH_SCHEME_POINTER); /* a finger held on the left / right half brakes / goes: no stick over it */
+    arcade_touch_keys("P");    /* pause, as the HUD says */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

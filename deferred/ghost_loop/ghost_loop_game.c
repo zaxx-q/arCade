@@ -118,6 +118,8 @@ static GameResult play(const GameContext *ctx) {
     static ghost_loop_State s;
     ghost_loop_init(&s, ctx->seed);
     arcade_loop_begin(ctx);
+    arcade_touch_keys(
+        "RUC"); /* redo the round, undo the last ghost, restart the level: the stick and Space stay */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

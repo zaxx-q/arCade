@@ -523,6 +523,52 @@ static int run_touch_check(int *ran) {
     expect("... and leaves on the second tap", arcade_key_pressed(KEY_ESCAPE));
     lift(NULL, 0);
 
+    /* soft keys: a game's hotkeys (R, P) as buttons on the right edge, with no keyboard on the screen */
+    lift(NULL, 0);
+    for (int i = 0; i < 2 * ARC_FPS + 5; i++)
+        lift(NULL, 0);
+    arcade_loop_begin(&ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER);
+    arcade_touch_keys("RP");
+    TouchLayout soft;
+    touch_layout_fit(&soft, TOUCH_SCHEME_POINTER, left, top, right, bottom);
+    lift(NULL, 0);
+    tap(0, soft.key[0].x, soft.key[0].y, NULL, 0);
+    arcade_poll(&in);
+    expect("a soft key types its letter", in.typed == 'R');
+    expect("... and is not a tap on the field", !in.fire && !in.fire_pressed);
+    tap(0, soft.key[0].x, soft.key[0].y, NULL, 0);
+    arcade_poll(&in);
+    expect("a finger that stays types it once", in.typed == 0);
+    lift(NULL, 0);
+    tap(1, soft.key[1].x, soft.key[1].y, NULL, 0);
+    arcade_poll(&in);
+    expect("the second soft key types the second letter", in.typed == 'P');
+    expect("... without opening the keyboard", !arcade_osk_is_open());
+    lift(NULL, 0);
+    tap(2, 640.0f, 360.0f, NULL, 0);
+    arcade_poll(&in);
+    expect("the rest of the field is still the pointer", in.fire_pressed && in.typed == 0);
+    lift(NULL, 0);
+    arcade_loop_begin(&ctx); /* the next game: the stick, and no soft keys unless it asks */
+    tap(0, pad.key[0].x, pad.key[0].y, NULL, 0);
+    arcade_poll(&in);
+    expect("a new loop has no soft keys", in.typed == 0 && in.fire_pressed);
+    lift(NULL, 0);
+    /* a thumb already down where a soft key appears does not press it (it counts after it is lifted) */
+    arcade_loop_begin(&ctx);
+    TouchPoint thumb = finger(4, pad.key[0].x, pad.key[0].y);
+    touch_frame(&thumb, 1, NULL, 0);
+    arcade_touch_keys("R");
+    touch_frame(&thumb, 1, NULL, 0);
+    arcade_poll(&in);
+    expect("a finger down when the soft keys appear is not a press", in.typed == 0 && !in.fire);
+    lift(NULL, 0);
+    tap(4, pad.key[0].x, pad.key[0].y, NULL, 0);
+    arcade_poll(&in);
+    expect("... until it is lifted and lands again", in.typed == 'R');
+    lift(NULL, 0);
+
     /* the next loop (the menu, the next game) starts with the stick again */
     arcade_loop_begin(&ctx);
     tap(0, pad.stick.x + pad.stick.r, pad.stick.y, NULL, 0);
