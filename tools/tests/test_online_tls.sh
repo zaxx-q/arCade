@@ -15,9 +15,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 probe="${1:-}"
 if [ -z "$probe" ]; then
   build=build/online_tls
-  cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DARCADE_ONLINE=ON -DARCADE_ONLINE_BUNDLE_CURL=ON \
-    -DARCADE_CURL_TLS=MBEDTLS >/dev/null || { echo "FAIL: cmake configure"; exit 1; }
-  cmake --build "$build" --target arcade_online_probe >/dev/null || { echo "FAIL: build"; exit 1; }
+  gen=""
+  if [ ! -f "$build/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
+    gen="-G Ninja"
+  fi
+  # shellcheck disable=SC2086
+  cmake -S . -B "$build" $gen -DCMAKE_BUILD_TYPE=Release -DARCADE_ONLINE=ON -DARCADE_ONLINE_BUNDLE_CURL=ON \
+    -DARCADE_CURL_TLS=MBEDTLS -DARCADE_HEADLESS=ON >/dev/null || { echo "FAIL: cmake configure"; exit 1; }
+  cmake --build "$build" --target arcade_online_probe --parallel >/dev/null || { echo "FAIL: build"; exit 1; }
   probe="$build/bin/arcade_online_probe"
 fi
 [ -x "$probe" ] || { echo "FAIL: $probe is not there"; exit 1; }
