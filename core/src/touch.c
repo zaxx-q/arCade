@@ -33,12 +33,21 @@ void touch_layout_fit(TouchLayout *l, TouchScheme scheme, float left, float top,
     if (scheme ==
         TOUCH_SCHEME_POINTER) /* nothing else is drawn: back takes the corner, out of a menu's way */
         l->back.y = bottom - CORNER_GAP - SMALL_R;
+    if (scheme == TOUCH_SCHEME_FINGERS) {
+        /* back and the keyboard sit in the two bottom corners; the fingers have the rest. There is no stick
+         * and no action button: their circles shrink to a point under the buttons, out of every test. */
+        l->back.y = bottom - CORNER_GAP - SMALL_R;
+        l->keys.y = bottom - CORNER_GAP - SMALL_R;
+        l->stick = (TouchCircle){l->back.x, l->back.y, 0.0f};
+        l->action = (TouchCircle){l->keys.x, l->keys.y, 0.0f};
+    }
 
     /* The soft keys: a column on the right edge, in the keyboard button's line. They start above that button;
      * a tap-only screen has none, so the first soft key takes its place. The thumbs' resting places (the
      * corners, and the top of the screen with the games' own text) stay free. */
     const float pitch = 2.0f * SMALL_R + KEY_GAP;
-    const float first = scheme == TOUCH_SCHEME_POINTER ? 0.0f : 1.0f;
+    const float first =
+        scheme == TOUCH_SCHEME_POINTER ? 0.0f : 1.0f; /* FINGERS has the keyboard button too */
     for (int i = 0; i < TOUCH_MAX_KEYS; i++)
         l->key[i] = (TouchCircle){l->keys.x, l->keys.y - ((float)i + first) * pitch, SMALL_R};
 }
@@ -91,11 +100,16 @@ static int find_hold(const TouchState *t, int id) {
     return -1;
 }
 
-static bool kind_held(const TouchState *t, TouchKind k) {
+static int kind_count(const TouchState *t, TouchKind k) {
+    int n = 0;
     for (int i = 0; i < t->hold_n; i++)
         if (t->hold[i].kind == k)
-            return true;
-    return false;
+            n++;
+    return n;
+}
+
+static bool kind_held(const TouchState *t, TouchKind k) {
+    return kind_count(t, k) > 0;
 }
 
 static const TouchPoint *find_point(const TouchPoint *pts, int n, int id) {
@@ -118,10 +132,13 @@ static void drop_lifted(TouchState *t, const TouchPoint *pts, int n) {
  */
 static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut *out, int *arg) {
     const TouchLayout *l = &t->layout;
-    const bool pointer_only = t->scheme == TOUCH_SCHEME_POINTER; /* only `back` is a control */
-    if (!pointer_only && in_circle(l->stick, STICK_GRAB, p->x, p->y))
+    /* the stick and the action button exist in two schemes only; POINTER has no keyboard button either */
+    const bool pad = t->scheme == TOUCH_SCHEME_STICK || t->scheme == TOUCH_SCHEME_LEFT_RIGHT;
+    const bool has_keys = t->scheme != TOUCH_SCHEME_POINTER;
+    const int max_pointers = t->scheme == TOUCH_SCHEME_FINGERS ? TOUCH_MAX_POINTERS : 1;
+    if (pad && in_circle(l->stick, STICK_GRAB, p->x, p->y))
         return kind_held(t, TOUCH_STICK) ? TOUCH_IGNORED : TOUCH_STICK;
-    if (!pointer_only && in_circle(l->action, BUTTON_GRAB, p->x, p->y)) {
+    if (pad && in_circle(l->action, BUTTON_GRAB, p->x, p->y)) {
         if (kind_held(t, TOUCH_ACTION))
             return TOUCH_IGNORED;
         if (t->scheme == TOUCH_SCHEME_STICK) /* in the left/right scheme it is the right button */
@@ -132,7 +149,7 @@ static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut
         out->back_pressed = true;
         return TOUCH_IGNORED; /* a button: it acts once, and the finger is no pointer afterwards */
     }
-    if (!pointer_only && in_circle(l->keys, BUTTON_GRAB, p->x, p->y)) {
+    if (has_keys && in_circle(l->keys, BUTTON_GRAB, p->x, p->y)) {
         out->keys_pressed = true;
         return TOUCH_IGNORED;
     }
@@ -142,9 +159,11 @@ static TouchKind classify_new(const TouchState *t, const TouchPoint *p, TouchOut
             *arg = i;
             return TOUCH_SOFTKEY; /* held, so it can be drawn lit; it is no pointer */
         }
-    if (kind_held(t, TOUCH_POINTER))
-        return TOUCH_IGNORED; /* one pointer is enough */
-    out->fire_pressed = true;
+    int pointers = kind_count(t, TOUCH_POINTER);
+    if (pointers >= max_pointers)
+        return TOUCH_IGNORED; /* one pointer is enough (two for the fingers' scheme) */
+    if (pointers == 0)
+        out->fire_pressed = true; /* a second finger is not another click */
     return TOUCH_POINTER;
 }
 
@@ -188,6 +207,7 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
     t->stick_on = t->action_on = false;
     memset(t->soft_on, 0, sizeof(t->soft_on));
     out->fire = false;
+    int pointer_n = 0; /* the pointers in the order they landed: the first is the pointer, the second aim2 */
     for (int i = 0; i < t->hold_n; i++) {
         const TouchPoint *p = find_point(pts, n, t->hold[i].id);
         if (p == NULL)
@@ -208,8 +228,14 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
                 t->soft_on[t->hold[i].arg] = true;
             break;
         case TOUCH_POINTER:
-            t->aim_x = p->x;
-            t->aim_y = p->y;
+            if (pointer_n == 0) {
+                t->aim_x = p->x;
+                t->aim_y = p->y;
+            } else {
+                t->aim2_x = p->x;
+                t->aim2_y = p->y;
+            }
+            pointer_n++;
             out->fire = true;
             break;
         default:
@@ -218,6 +244,9 @@ void touch_update(TouchState *t, const TouchPoint *pts, int n, TouchOut *out) {
     }
     out->aim_x = t->aim_x;
     out->aim_y = t->aim_y;
+    out->aim2_x = t->aim2_x;
+    out->aim2_y = t->aim2_y;
+    out->touches = pointer_n;
 
     bool dir[4];
     if (t->scheme == TOUCH_SCHEME_LEFT_RIGHT) {

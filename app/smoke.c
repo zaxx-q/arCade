@@ -257,7 +257,7 @@ static int run_city_check(const CliOptions *opt, AppState *app, const char *data
  * test_osk.c). This checks what only the real front-end can: that fingers reach them through the same calls
  * the hub and the games make, with scripted fingers numbered like a phone numbers them. */
 
-#define TOUCH_MAX_CHECKS 64
+#define TOUCH_MAX_CHECKS 96
 static const char *g_check_name[TOUCH_MAX_CHECKS];
 static bool g_check_ok[TOUCH_MAX_CHECKS];
 static int g_check_n;
@@ -569,6 +569,62 @@ static int run_touch_check(int *ran) {
     expect("... until it is lifted and lands again", in.typed == 'R');
     lift(NULL, 0);
 
+    /* -- a game flown with the fingers (Synthwave City): two pointers, soft keys, and the hub lending its
+     * screen -- */
+    lift(NULL, 0);
+    arcade_loop_begin(&ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_FINGERS);
+    arcade_touch_keys("GT");
+    TouchLayout fl;
+    touch_layout_fit(&fl, TOUCH_SCHEME_FINGERS, left, top, right, bottom);
+    TouchPoint pair[3] = {finger(1, 400.0f, 300.0f), finger(2, 800.0f, 350.0f), finger(3, 600.0f, 500.0f)};
+    touch_frame(pair, 2, NULL, 0);
+    arcade_poll(&in);
+    expect("fingers: two fingers are two pointers", in.touches == 2 && in.fire);
+    expect("... the first is the aim, the second the other one", fabsf(in.aim_x - 400.0f) < 1.0f &&
+                                                                     fabsf(in.aim2_x - 800.0f) < 1.0f &&
+                                                                     fabsf(in.aim2_y - 350.0f) < 1.0f);
+    touch_frame(pair, 3, NULL, 0);
+    arcade_poll(&in);
+    expect("... and a third one counts for nothing", in.touches == 2);
+    lift(NULL, 0);
+    tap(4, fl.key[0].x, fl.key[0].y, NULL, 0);
+    arcade_poll(&in);
+    expect("fingers: a soft key still types its letter", in.typed == 'G' && in.touches == 0 && !in.fire);
+    lift(NULL, 0);
+    tap(5, fl.back.x, fl.back.y, NULL, 0);
+    expect("fingers: inside a game, back asks first (it can end the run)", !arcade_key_pressed(KEY_ESCAPE));
+    lift(NULL, 0);
+    arcade_poll(&in);
+
+    /* the hub lends its screen: no question, and the finger that tapped to start is not a pointer */
+    arcade_flush_input();
+    const Rectangle fzone = {100.0f, 600.0f, 200.0f, 60.0f};
+    lift(&fzone, KEY_L);
+    expect("hub: a tap inside a zone is a zone's", arcade_touch_zone_at(150.0f, 630.0f));
+    expect("... a tap elsewhere is not", !arcade_touch_zone_at(640.0f, 300.0f));
+    TouchPoint starter = finger(8, 640.0f, 360.0f);
+    arcade_touch_test_fingers(&starter, 1); /* the tap that makes the hub fly the city is still down... */
+    arcade_touch_controls(true);
+    touch_frame(&starter, 1, NULL, 0); /* (no scheme or soft keys asked for yet: they would skip it too) */
+    arcade_poll(&in);
+    expect("hub: the tap that started the flight is no pointer", in.touches == 0 && !in.fire);
+    arcade_touch_scheme(TOUCH_SCHEME_FINGERS);
+    arcade_touch_keys("GVTB");
+    lift(NULL, 0);
+    tap(8, 640.0f, 360.0f, NULL, 0);
+    arcade_poll(&in);
+    expect("... until it is lifted and lands again", in.touches == 1 && in.fire);
+    lift(NULL, 0);
+    tap(9, fl.back.x, fl.back.y, NULL, 0);
+    expect("hub: back is one tap: the menu again", arcade_key_pressed(KEY_ESCAPE));
+    lift(NULL, 0);
+    arcade_touch_controls(false);
+    tap(9, fl.back.x, fl.back.y, NULL, 0);
+    arcade_poll(&in);
+    expect("hub: given back, there is no back button", !arcade_key_pressed(KEY_ESCAPE) && in.touches == 0);
+    lift(NULL, 0);
+
     /* the next loop (the menu, the next game) starts with the stick again */
     arcade_loop_begin(&ctx);
     tap(0, pad.stick.x + pad.stick.r, pad.stick.y, NULL, 0);
@@ -653,7 +709,8 @@ int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_di
         if (!ok)
             failed++;
         ran++;
-        if (strcmp(g->id, "sandbox") == 0) /* the one game whose touch screen is drawn differently */
+        /* the games whose touch screen is drawn differently from the stick and the button */
+        if (strcmp(g->id, "sandbox") == 0 || strcmp(g->id, "synthwave_city") == 0)
             failed += run_touch_layout_game(g, &ctx, shot, sizeof(shot), opt->out_dir, &ran);
     }
     if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0)

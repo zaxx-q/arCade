@@ -528,6 +528,109 @@ static void test_a_scheme_change_forgets_a_held_soft_key(void) {
     CHECK(st.soft_n == 1);
 }
 
+/* ---- the fingers' scheme: two pointers, no pad ------------------------------------------------------ */
+
+static void setup_fingers(const char *keys) {
+    setup_keys(TOUCH_SCHEME_FINGERS, keys);
+}
+
+static void test_fingers_layout_has_only_back_keys_and_soft_keys(void) {
+    TouchLayout l;
+    touch_layout_fit(&l, TOUCH_SCHEME_FINGERS, -160.0f, 0.0f, 1440.0f, 720.0f); /* wider than 16:9 */
+    CHECK(l.back.x < 0.0f + 100.0f && l.back.y + l.back.r <= 720.0f);           /* bottom left corner */
+    CHECK(l.keys.x > 1280.0f - 100.0f && l.keys.y + l.keys.r <= 720.0f);
+    CHECK_NEAR(l.back.y, l.keys.y, 0.01); /* the two corners are level */
+    CHECK_NEAR(l.back.x - l.back.r, -160.0f + 48.0f, 0.01);
+    CHECK_NEAR(l.keys.x + l.keys.r, 1440.0f - 48.0f, 0.01);
+    CHECK(l.stick.r == 0.0f && l.action.r == 0.0f); /* no pad */
+    check_soft_layout(TOUCH_SCHEME_FINGERS); /* the soft keys stand above the keyboard button, clear of it */
+}
+
+static void test_fingers_first_and_second_pointer(void) {
+    setup_fingers("");
+    TouchPoint a = at(1, 400.0f, 300.0f), b = at(2, 800.0f, 350.0f);
+    frame(&a, 1);
+    CHECK(out.touches == 1 && out.fire && out.fire_pressed);
+    CHECK_NEAR(out.aim_x, 400.0f, 0.01);
+    TouchPoint two[2] = {a, b};
+    frame(two, 2);
+    CHECK(out.touches == 2 && out.fire);
+    CHECK(!out.fire_pressed);            /* the second finger is not another click */
+    CHECK_NEAR(out.aim_x, 400.0f, 0.01); /* the first finger stays the pointer */
+    CHECK_NEAR(out.aim2_x, 800.0f, 0.01);
+    CHECK_NEAR(out.aim2_y, 350.0f, 0.01);
+}
+
+static void test_fingers_a_third_finger_is_ignored(void) {
+    setup_fingers("");
+    TouchPoint three[3] = {at(1, 300.0f, 300.0f), at(2, 600.0f, 300.0f), at(3, 900.0f, 300.0f)};
+    frame(three, 3);
+    CHECK(out.touches == 2);
+    CHECK_NEAR(out.aim2_x, 600.0f, 0.01);
+    three[1].x = 650.0f; /* nothing the third finger does counts */
+    three[2].x = 100.0f;
+    frame(three, 3);
+    CHECK(out.touches == 2 && out.aim2_x == 650.0f && out.aim_x == 300.0f);
+}
+
+static void test_fingers_when_the_first_lifts_the_second_takes_over(void) {
+    setup_fingers("");
+    TouchPoint two[2] = {at(1, 300.0f, 300.0f), at(2, 900.0f, 400.0f)};
+    frame(two, 2);
+    frame(&two[1], 1); /* finger 1 is lifted */
+    CHECK(out.touches == 1 && out.fire);
+    CHECK_NEAR(out.aim_x, 900.0f, 0.01); /* the pointer is the finger that is left */
+    CHECK_NEAR(out.aim_y, 400.0f, 0.01);
+    CHECK(!out.fire_pressed); /* it was down already */
+    frame(NULL, 0);
+    CHECK(out.touches == 0 && !out.fire);
+    CHECK_NEAR(out.aim_x, 900.0f, 0.01); /* the pointer stays where the finger was */
+}
+
+static void test_fingers_back_and_keys_are_not_pointers(void) {
+    setup_fingers("G");
+    const TouchCircle b = st.layout.back, k = st.layout.keys, g = st.layout.key[0];
+    TouchPoint p = at(1, b.x, b.y);
+    frame(&p, 1);
+    CHECK(out.back_pressed && out.touches == 0 && !out.fire);
+    frame(NULL, 0);
+    p = at(2, k.x, k.y);
+    frame(&p, 1);
+    CHECK(out.keys_pressed && out.touches == 0);
+    frame(NULL, 0);
+    p = at(3, g.x, g.y);
+    frame(&p, 1);
+    CHECK(out.typed == 'G' && out.touches == 0 && !out.fire);
+    /* with a button held, the fingers on the glass are still the pointers */
+    TouchPoint two[3] = {p, at(4, 500.0f, 300.0f), at(5, 700.0f, 320.0f)};
+    frame(two, 3);
+    CHECK(out.touches == 2 && out.aim_x == 500.0f && out.aim2_x == 700.0f);
+}
+
+static void test_fingers_there_is_no_pad_under_a_finger_scheme(void) {
+    setup_fingers("");
+    /* where the stick and the action button are in the other schemes */
+    TouchLayout pad;
+    touch_layout_fit(&pad, TOUCH_SCHEME_STICK, 0.0f, 0.0f, 1280.0f, 720.0f);
+    TouchPoint p = at(1, pad.stick.x, pad.stick.y);
+    frame(&p, 1);
+    CHECK(out.touches == 1 && out.fire && out.move_x == 0.0f && out.move_y == 0.0f);
+    p = at(2, pad.action.x, pad.action.y);
+    TouchPoint two[2] = {at(1, pad.stick.x, pad.stick.y), p};
+    frame(two, 2);
+    CHECK(out.touches == 2 && !out.action && !out.action_pressed);
+}
+
+static void test_other_schemes_still_have_one_pointer(void) {
+    TouchScheme all[3] = {TOUCH_SCHEME_STICK, TOUCH_SCHEME_LEFT_RIGHT, TOUCH_SCHEME_POINTER};
+    for (int i = 0; i < 3; i++) {
+        setup_keys(all[i], "");
+        TouchPoint two[2] = {at(1, 640.0f, 200.0f), at(2, 700.0f, 220.0f)};
+        frame(two, 2);
+        CHECK(out.touches == 1 && out.fire && out.aim_x == 640.0f);
+    }
+}
+
 int main(void) {
     RUN(test_layout_inside_window_and_apart);
     RUN(test_no_fingers_means_no_input);
@@ -562,5 +665,12 @@ int main(void) {
     RUN(test_set_keys_cleans_the_list);
     RUN(test_changing_the_soft_keys_leaves_the_finger_on_nothing);
     RUN(test_a_scheme_change_forgets_a_held_soft_key);
+    RUN(test_fingers_layout_has_only_back_keys_and_soft_keys);
+    RUN(test_fingers_first_and_second_pointer);
+    RUN(test_fingers_a_third_finger_is_ignored);
+    RUN(test_fingers_when_the_first_lifts_the_second_takes_over);
+    RUN(test_fingers_back_and_keys_are_not_pointers);
+    RUN(test_fingers_there_is_no_pad_under_a_finger_scheme);
+    RUN(test_other_schemes_still_have_one_pointer);
     return TEST_SUMMARY();
 }

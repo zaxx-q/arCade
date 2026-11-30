@@ -377,8 +377,8 @@ static void draw_menu_view(const AppState *app, int first, float t) {
     /* what a click on the background does: it flies the city, or it paints the sand toy */
     bool city = backdrop_mode() == BACKDROP_CITY;
     const char *toy = city ? "click the background to fly" : "left mouse: sand    right mouse: water";
-    if (arcade_touch_ui()) /* no flying without a keyboard (see screen_menu), and no right button for water */
-        toy = city ? "" : "drag a finger to pour sand";
+    if (arcade_touch_ui()) /* a finger flies the city and pours sand; there is no right button for water */
+        toy = city ? "tap the background to fly" : "drag a finger to pour sand";
     if (toy[0] != '\0') {
         int toy_w = gfx_text_width(toy, 15) + 28;
         Rectangle pill = {(float)(ARC_SCREEN_W - MARGIN - toy_w), (float)ARC_SCREEN_H - 84.0f, (float)toy_w,
@@ -440,12 +440,16 @@ Screen screen_menu(AppState *app) {
                 } else {
                     flying = false;
                     backdrop_set_flying(false);
+                    arcade_touch_controls(
+                        false); /* the menu's own taps again (a phone's "back" is this ESC) */
                 }
                 esc = false;
             } else {
                 /* The whole screen is the game: no menu, no hints, just the city and its own HUD. The first
                  * frame after the click is where the camera changes hands (set_flying is idempotent). */
                 backdrop_set_flying(true);
+                arcade_touch_controls(true); /* a phone: the game's controls, with "back" for the menu */
+                backdrop_touch_controls();   /* ... and the city's own buttons and gestures */
                 ArcadeInput in;
                 arcade_poll(&in);
                 if (click_held) {
@@ -538,9 +542,9 @@ Screen screen_menu(AppState *app) {
             backdrop_set_mode(city ? BACKDROP_SANDBOX : BACKDROP_CITY);
         else if (city && arcade_key_pressed(KEY_M))
             backdrop_toggle_mute();
-        else if (city && !arcade_touch_ui() && !over_panel && !over_switch &&
+        else if (city && !over_panel && !over_switch && !arcade_touch_zone_at(m.x, m.y) &&
                  IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            flying = true; /* a click on the background: the menu hides (from the next frame) */
+            flying = true; /* a click (or a tap) on the background: the menu hides (from the next frame) */
             click_held = true;
             click_at = m;
         }

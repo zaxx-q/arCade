@@ -133,6 +133,15 @@ bool arcade_touch_ui(void);
  * right" asks for TOUCH_SCHEME_LEFT_RIGHT right after arcade_loop_begin(), and a menu that is all taps asks
  * for TOUCH_SCHEME_POINTER (nothing but "back" on top of it). Nothing happens on a computer. */
 void arcade_touch_scheme(TouchScheme scheme);
+/* The hub lends one of its screens to a game's virtual controls (the city it lets you fly): true shows them
+ * (ask for a scheme and soft keys as a game does, every frame if they change), and "back" is then a single
+ * tap that presses KEY_ESCAPE; false gives the screen back to the hub's own taps. The fingers that are down
+ * at the change are not presses. Nothing happens on a computer. */
+void arcade_touch_controls(bool on);
+/* True when a tap at (x, y) in design units would be taken by a tap zone (arcade_touch_key_zone), as the last
+ * drawn frame laid them out: a screen that reacts to taps anywhere else asks this first. False on a computer.
+ */
+bool arcade_touch_zone_at(float x, float y);
 /* Soft keys: small lettered round buttons on the right edge, one per character of `keys` (at most 4, the
  * first is the lowest: "RUC"), that type that character when tapped, with no keyboard on the screen. A game
  * whose hotkeys matter (R = retry, P = pause) asks for them right after arcade_loop_begin(); every loop

@@ -31,6 +31,12 @@ void swc_session_update(const ArcadeInput *in, float dt);
  */
 void swc_session_draw(void);
 
+/* On a touch screen, while the player has control: asks for the controls the city is flown with (the whole
+ * screen is the fingers', plus a few buttons: renderer, quality, mood, back to the tour). The host calls it
+ * every frame before it polls the input, after it has put the touch controls on screen
+ * (arcade_touch_controls). Nothing happens on a computer, or while the drone has the camera to itself. */
+void swc_session_touch_controls(void);
+
 /* The soundtrack. Pausing is for the host starting another game: it must be silent while that one plays. */
 void swc_session_pause_audio(bool paused);
 void swc_session_set_muted(bool muted);

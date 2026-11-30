@@ -16,6 +16,12 @@
 #define DOUBLE_TAP_GAP 350.0  /* the second tap goes down within this long after the first lifted... */
 #define DOUBLE_TAP_REACH 40.0 /* ...and this close to where the first one went down */
 #define MAX_DRAG_PIXELS 300.0 /* a bigger jump of the pointer in one frame is ignored */
+/* The touch screen (src/camera/input.ts again). Its numbers are in CSS pixels of a phone held sideways, about
+ * 400 high; the pointer of a finger is in design units (1280 x 720), so one CSS pixel is 720 / 400 units and
+ * every distance of the web version is scaled by it. */
+#define TOUCH_UNIT 1.8           /* design units per CSS pixel */
+#define TOUCH_SENSITIVITY 0.0045 /* radians per CSS pixel of finger drag, the mouse's twice over */
+#define PINCH_MIN 8.0 /* fingers closer than this (CSS pixels) do not zoom: tiny distances are noise */
 
 static double hyp3(double a, double b, double c) {
     return sqrt(a * a + b * b + c * c);
@@ -173,6 +179,12 @@ static void show_rig(synthwave_city_State *s) {
     s->touring = swc_rig_touring(r);
 }
 
+void swc_back_to_tour(synthwave_city_State *s) {
+    if (!swc_rig_touring(&s->rig))
+        swc_rig_toggle(&s->rig);
+    show_rig(s);
+}
+
 void swc_goto_view(synthwave_city_State *s, int n) {
     if (n < 0 || n >= SWC_VIEW_COUNT)
         return;
@@ -241,7 +253,13 @@ void swc_set_pointer_lock(synthwave_city_State *s, bool locked) {
 /* The controls for this frame, in the rig's terms. The mouse maps as in src/camera/input.ts: on the tour a
  * drag pans the view and the wheel zooms the lens, and two quick clicks take over; in flight a drag looks,
  * and a grabbed mouse looks without any button (the front-end hides and captures the cursor, as pointer lock
- * does in the browser). A click in flight, or the double click that takes over, asks for the grab. */
+ * does in the browser). A click in flight, or the double click that takes over, asks for the grab.
+ *
+ * The fingers map as on the web version's touch screen. On the tour: one finger drags to pan the view, two
+ * pinch to zoom the lens, and two quick taps take over. In flight: a finger on the glass flies forward and
+ * its drag looks around, and a second finger boosts. A finger's pointer is in design units, so its distances
+ * (the tap's slop, the look's sensitivity) are those of the web version scaled by TOUCH_UNIT; a finger never
+ * asks for the mouse grab. */
 static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double dt, SwcRigInput *ri,
                          bool *takeover) {
     swc_rig_input_clear(ri);
@@ -254,6 +272,17 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
         s->tap_valid = false;
         s->last_tap_end = -INFINITY;
     }
+    /* Which pointer is this? A finger sets it; a mouse press takes it back. Between presses it stays, so the
+     * frame in which the pointer is lifted is judged by the units it was pressed in. */
+    if (in->touches > 0)
+        s->finger_mode = true;
+    else if (in->fire)
+        s->finger_mode = false;
+    const double px = s->finger_mode ? TOUCH_UNIT : 1.0; /* the units of the web version's distances */
+    const double sensitivity = s->finger_mode ? TOUCH_SENSITIVITY / TOUCH_UNIT : MOUSE_SENSITIVITY;
+    /* Another finger became the pointer (one landed or lifted): the pointer jumped, so this is no drag. */
+    if (in->touches != s->prev_touches)
+        s->prev_aim_valid = false;
 
     bool down = in->fire && !s->prev_look; /* the left button went down */
     bool held = in->fire && s->prev_look;
@@ -263,9 +292,11 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
      */
     bool look = held || (s->pointer_locked && !touring);
     if (look && s->prev_aim_valid) {
-        dx = swc_clamp((double)(in->aim_x - s->prev_aim_x), -MAX_DRAG_PIXELS, MAX_DRAG_PIXELS);
-        dy = swc_clamp((double)(in->aim_y - s->prev_aim_y), -MAX_DRAG_PIXELS, MAX_DRAG_PIXELS);
+        dx = swc_clamp((double)(in->aim_x - s->prev_aim_x), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
+        dy = swc_clamp((double)(in->aim_y - s->prev_aim_y), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
     }
+    if (in->touches > 1)
+        s->tap_valid = false; /* a second finger makes it a pinch, not a tap */
     if (touring) {
         if (down) {
             /* The press may become a tap; a second one too late or too far away starts afresh. */
@@ -275,19 +306,21 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
             s->tap_y = in->aim_y;
             if (s->time_ms - s->last_tap_end > DOUBLE_TAP_GAP ||
                 hypot((double)(s->tap_x - s->last_tap_x), (double)(s->tap_y - s->last_tap_y)) >
-                    DOUBLE_TAP_REACH)
+                    DOUBLE_TAP_REACH * px)
                 s->last_tap_end = -INFINITY;
         }
         if (held) {
             if (s->tap_valid &&
-                hypot((double)(in->aim_x - s->tap_x), (double)(in->aim_y - s->tap_y)) > TAP_SLOP)
+                hypot((double)(in->aim_x - s->tap_x), (double)(in->aim_y - s->tap_y)) > TAP_SLOP * px)
                 s->tap_valid = false;
-            ri->pan_yaw -= dx * MOUSE_SENSITIVITY;
-            ri->pan_pitch -= dy * MOUSE_SENSITIVITY;
+            if (in->touches < 2) { /* two fingers pinch: they do not pan */
+                ri->pan_yaw -= dx * sensitivity;
+                ri->pan_pitch -= dy * sensitivity;
+            }
         }
         if (up) {
             bool tap = s->tap_valid && s->time_ms - s->tap_start <= TAP_TIME &&
-                       hypot((double)(in->aim_x - s->tap_x), (double)(in->aim_y - s->tap_y)) <= TAP_SLOP;
+                       hypot((double)(in->aim_x - s->tap_x), (double)(in->aim_y - s->tap_y)) <= TAP_SLOP * px;
             s->tap_valid = false;
             if (!tap) {
                 s->last_tap_end = -INFINITY;
@@ -303,26 +336,40 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
         /* Scrolling down widens the view, as on a map (the wheel reports up as positive). */
         if (in->wheel != 0)
             ri->zoom *= exp(swc_clamp(-(double)in->wheel * WHEEL_NOTCH_PIXELS * WHEEL_ZOOM, -1.0, 1.0));
+        /* Two fingers pinch: spreading them narrows the lens (zoom below 1), as on a map. */
+        double pinch =
+            in->touches > 1 ? hypot((double)(in->aim2_x - in->aim_x), (double)(in->aim2_y - in->aim_y)) : 0.0;
+        if (s->prev_pinch > PINCH_MIN * px && pinch > PINCH_MIN * px)
+            ri->zoom *= s->prev_pinch / pinch;
+        s->prev_pinch = pinch;
     } else {
-        ri->look_yaw -= dx * MOUSE_SENSITIVITY;
-        ri->look_pitch -= dy * MOUSE_SENSITIVITY;
+        ri->look_yaw -= dx * sensitivity;
+        ri->look_pitch -= dy * sensitivity;
         /* The wheel scales the cruise speed by 1.25 per step. */
         if (in->wheel != 0)
             s->speed_scale = swc_clamp(s->speed_scale * (in->wheel > 0 ? 1.25 : 0.8), 0.25, 4.0);
+        s->prev_pinch = 0.0;
     }
-    if (!touring && down && !s->pointer_locked)
+    if (!touring && down && !s->pointer_locked && !s->finger_mode)
         s->grab_wanted = true; /* a click in flight */
-    if (*takeover && !s->pointer_locked)
+    if (*takeover && !s->pointer_locked && !s->finger_mode)
         s->grab_wanted = true; /* flying a mouse is done with the mouse grabbed */
     s->prev_look = in->fire;
     s->prev_aim_x = in->aim_x;
     s->prev_aim_y = in->aim_y;
     s->prev_aim_valid = true;
+    s->prev_touches = in->touches;
 
     ri->forward = swc_clamp(-(double)in->move_y, -1.0, 1.0);
     ri->right = swc_clamp((double)in->move_x, -1.0, 1.0);
     ri->up = swc_clamp((double)in->move_z, -1.0, 1.0); /* E up, Q down */
     ri->boost = in->alt || in->shift;                  /* Shift, or the right mouse button */
+    if (!touring) { /* on the tour a finger looks and zooms: it neither flies nor boosts */
+        if (in->touches > 0)
+            ri->forward = 1.0; /* a finger on the glass flies */
+        if (in->touches > 1)
+            ri->boost = true; /* and a second one boosts */
+    }
     ri->speed_scale = s->speed_scale;
     ri->active = fabs(ri->forward) > 0.01 || fabs(ri->right) > 0.01 || fabs(ri->up) > 0.01 ||
                  ri->look_yaw != 0.0 || ri->look_pitch != 0.0;
@@ -343,6 +390,8 @@ void synthwave_city_step(synthwave_city_State *s, const ArcadeInput *in, float d
         s->mood = (s->mood + 1) % SWC_MOOD_COUNT;
     if (key >= '1' && key < '1' + SWC_VIEW_COUNT)
         swc_glide_to_view(s, key - '1');
+    if (key == 'b' || key == 'B')
+        swc_back_to_tour(s); /* the touch screen's "Back to tour" button; Space does it on a keyboard too */
     if (in->action_pressed)
         swc_rig_toggle(&s->rig);
 

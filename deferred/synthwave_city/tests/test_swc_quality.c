@@ -421,12 +421,103 @@ static void test_a_lower_tier_never_draws_more_than_a_higher_one(void) {
     CHECK(lit_at[SWC_TIER_LOW] < lit_at[SWC_TIER_MEDIUM] && lit_at[SWC_TIER_MEDIUM] < lit_at[SWC_TIER_HIGH]);
 }
 
-static void test_a_phone_starts_one_tier_lower(void) {
+static void test_a_phone_starts_on_the_lowest_tier(void) {
     CHECK(swc_default_tier(false) == SWC_TIER_HIGH);
-    CHECK(swc_default_tier(true) == SWC_TIER_MEDIUM);
+    CHECK(swc_default_tier(true) == SWC_TIER_LOW);
     CHECK(swc_quality(swc_default_tier(true))->msaa == 0); /* what makes it lighter: no multisampling... */
+    CHECK(swc_quality(swc_default_tier(true))->reflection_scale == 0.0); /* ...no mirror pass... */
+    CHECK(!swc_quality(swc_default_tier(true))->crowds);                 /* ...no crowds... */
     CHECK(swc_quality(swc_default_tier(true))->density <
-          swc_quality(swc_default_tier(false))->density); /* ...and a lighter crowd */
+          swc_quality(swc_default_tier(false))->density); /* ...and a thinner traffic */
+    CHECK(swc_tier_next(SWC_TIER_LOW) == SWC_TIER_HIGH);  /* V from there goes up: all the way round */
+}
+
+/* ---- the start-up check ---- */
+
+/* Runs `seconds` of frames of `ms` each (60 Hz steps of the clock), returns the time the verdict came, or -1.
+ */
+static double watch_run(SwcStartupWatch *w, double from, double seconds, double ms, bool floor) {
+    for (double t = 0.0; t < seconds; t += 1.0 / 60.0)
+        if (swc_watch_update(w, ms, 1.0 / 60.0, floor))
+            return from + t;
+    return -1.0;
+}
+
+static void test_the_watch_gives_up_on_a_slow_gpu_once(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(w.open);
+    double t = watch_run(&w, 0.0, 30.0, 60.0, true); /* 16 frames a second, scale already at its floor */
+    CHECK(t > SWC_WATCH_GRACE + SWC_WATCH_HOLD - 0.1 && t < SWC_WATCH_GRACE + SWC_WATCH_HOLD + 0.5);
+    CHECK(!w.open);
+    CHECK(watch_run(&w, 0.0, 30.0, 60.0, true) < 0.0); /* one verdict per run */
+}
+
+static void test_the_watch_ignores_the_first_seconds(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_GRACE - 0.1, 200.0, true) < 0.0); /* shader compiles are no verdict */
+    CHECK(w.open && w.bad == 0.0);
+}
+
+static void test_the_watch_waits_for_the_render_scale_to_reach_its_floor(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, 40.0, 60.0, false) < 0.0); /* slow, but the scale can still give: not yet */
+    CHECK(w.open);
+}
+
+static void test_the_watch_needs_the_slowness_to_last(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE, 16.0, true);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_HOLD - 0.5, 60.0, true) < 0.0); /* a dip... */
+    CHECK(watch_run(&w, 0.0, 3.0, 16.0, true) < 0.0);                  /* ...and calm again... */
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_HOLD - 0.5, 60.0, true) < 0.0); /* ...a second dip starts from zero */
+    CHECK(w.open);
+}
+
+static void test_a_calm_run_is_never_given_up_on(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, 60.0, 17.0, true) < 0.0);
+    CHECK(watch_run(&w, 0.0, 60.0, 30.0, true) < 0.0); /* 33 frames a second is not "badly" */
+}
+
+static void test_the_check_ends_with_the_start_up(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_WINDOW + 1.0, 16.0, true) < 0.0);
+    CHECK(!w.open); /* it is over: slow frames now are not for it to judge */
+    CHECK(watch_run(&w, 0.0, 30.0, 80.0, true) < 0.0);
+}
+
+static void test_the_players_choice_closes_the_check(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE + 1.0, 60.0, true); /* on its way to a verdict */
+    swc_watch_close(&w);
+    CHECK(watch_run(&w, 0.0, 30.0, 80.0, true) < 0.0); /* never fires, whatever the frames do */
+}
+
+static void test_a_pause_is_not_slowness(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE, 16.0, true);
+    for (int i = 0; i < 20; i++) /* the app sits in the background for a while: frames of seconds */
+        CHECK(!swc_watch_update(&w, 4000.0, 4.0, true));
+    CHECK(w.open && w.age < SWC_WATCH_GRACE + 1.0); /* and does not eat the start-up either */
+    CHECK(watch_run(&w, 0.0, 30.0, 16.0, true) < 0.0);
+}
+
+static void test_the_watch_survives_bad_numbers(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(!swc_watch_update(&w, 0.0, 0.016, true));
+    CHECK(!swc_watch_update(&w, -5.0, 0.016, true));
+    CHECK(!swc_watch_update(&w, 16.0, 0.0, true));
+    CHECK(!swc_watch_update(&w, 16.0, -1.0, true));
+    CHECK(w.open && w.age == 0.0);
 }
 
 int main(void) {
@@ -446,6 +537,15 @@ int main(void) {
     RUN(test_a_new_tier_starts_at_its_best_scale);
     RUN(test_the_packs_match_the_web_version_at_the_tier_densities);
     RUN(test_a_lower_tier_never_draws_more_than_a_higher_one);
-    RUN(test_a_phone_starts_one_tier_lower);
+    RUN(test_a_phone_starts_on_the_lowest_tier);
+    RUN(test_the_watch_gives_up_on_a_slow_gpu_once);
+    RUN(test_the_watch_ignores_the_first_seconds);
+    RUN(test_the_watch_waits_for_the_render_scale_to_reach_its_floor);
+    RUN(test_the_watch_needs_the_slowness_to_last);
+    RUN(test_a_calm_run_is_never_given_up_on);
+    RUN(test_the_check_ends_with_the_start_up);
+    RUN(test_the_players_choice_closes_the_check);
+    RUN(test_a_pause_is_not_slowness);
+    RUN(test_the_watch_survives_bad_numbers);
     return TEST_SUMMARY();
 }

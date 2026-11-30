@@ -19,7 +19,7 @@ const SwcQuality *swc_quality(SwcTier tier) {
 }
 
 SwcTier swc_default_tier(bool phone) {
-    return phone ? SWC_TIER_MEDIUM : SWC_TIER_HIGH;
+    return phone ? SWC_TIER_LOW : SWC_TIER_HIGH;
 }
 
 SwcTier swc_tier_next(SwcTier tier) {
@@ -166,6 +166,45 @@ bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt) {
         a->scale = s < a->max ? s : a->max;
         a->since_step_up = 0.0;
         settle(a);
+        return true;
+    }
+    return false;
+}
+
+/* ------------------------------------------------------------------ start-up check */
+
+void swc_watch_init(SwcStartupWatch *w) {
+    memset(w, 0, sizeof(*w));
+    w->open = true;
+}
+
+void swc_watch_close(SwcStartupWatch *w) {
+    w->open = false;
+}
+
+bool swc_watch_update(SwcStartupWatch *w, double frame_ms, double dt, bool scale_at_floor) {
+    if (!w->open || !(dt > 0.0) || !(frame_ms > 0.0))
+        return false;
+    if (frame_ms >= SWC_WATCH_STALL_MS) { /* a pause says nothing about speed: it is not counted at all */
+        w->bad = 0.0;
+        return false;
+    }
+    w->age += dt;
+    if (w->age >
+        SWC_WATCH_WINDOW) { /* the start-up is over: whatever the frames are now, they are the player's */
+        w->open = false;
+        return false;
+    }
+    if (w->age < SWC_WATCH_GRACE)
+        return false;
+    double k = dt * 4.0 < 1.0 ? dt * 4.0 : 1.0; /* the same smoothing as the adaptive scale */
+    w->ema = w->ema == 0.0 ? frame_ms : w->ema + (frame_ms - w->ema) * k;
+    if (w->ema > SWC_WATCH_BAD_MS && scale_at_floor)
+        w->bad += dt;
+    else
+        w->bad = 0.0;
+    if (w->bad >= SWC_WATCH_HOLD) {
+        w->open = false; /* one verdict per run */
         return true;
     }
     return false;

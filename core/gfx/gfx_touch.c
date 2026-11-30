@@ -61,8 +61,9 @@ typedef struct Zone {
 } Zone;
 
 static struct {
-    bool on;   /* the touch UI exists in this run */
-    bool game; /* inside a game loop: the virtual controls are live */
+    bool on;      /* the touch UI exists in this run */
+    bool game;    /* inside a game loop: the virtual controls are live */
+    bool hub_fly; /* the hub lent its screen to a game's controls (arcade_touch_controls): back is one tap */
     ArcView view;
     TouchState ts; /* the virtual controls */
     TouchOut out;  /* what the fingers meant in the frame that just ended */
@@ -205,6 +206,10 @@ static void back_in_game(void) {
         t.osk_open = false;
         return;
     }
+    if (t.hub_fly) { /* nothing is lost by going back to the menu: no question */
+        push_vkey(KEY_ESCAPE);
+        return;
+    }
     if (t.back_arm > 0) {
         push_vkey(KEY_ESCAPE);
         t.back_arm = 0;
@@ -263,6 +268,7 @@ void gfx_touch_flush(const ArcView *v) {
         return;
     t.view = *v;
     t.game = false;
+    t.hub_fly = false;
     touch_set_scheme(&t.ts, TOUCH_SCHEME_STICK);
     touch_set_keys(&t.ts, "");
     t.osk_open = false;
@@ -280,6 +286,7 @@ void gfx_touch_game_begin(void) {
     arcade_touch_keys("");                   /* ... and without soft keys; a game asks for the ones it uses */
     if (t.game)
         return;
+    t.hub_fly = false;
     t.game = true; /* a loop that starts again inside the same game keeps its fingers */
     touch_release_all(&t.ts);
     t.back_arm = 0;
@@ -310,6 +317,9 @@ void gfx_touch_merge(ArcadeInput *in) {
      * the one on the stick, so it is not used at all. */
     in->aim_x = o->aim_x;
     in->aim_y = o->aim_y;
+    in->aim2_x = o->aim2_x;
+    in->aim2_y = o->aim2_y;
+    in->touches = o->touches;
     in->fire = o->fire;
     in->fire_pressed = o->fire_pressed;
     in->alt = false;
@@ -346,7 +356,7 @@ static void draw_controls(void) {
     if (t.ts.scheme == TOUCH_SCHEME_LEFT_RIGHT) {
         draw_arrow_button(l->stick, t.ts.stick_on, -1.0f);
         draw_arrow_button(l->action, t.ts.action_on, 1.0f);
-    } else if (!pointer_only) {
+    } else if (t.ts.scheme == TOUCH_SCHEME_STICK) {
         /* the stick: a ring, and a knob that follows the finger */
         Vector2 s = {l->stick.x, l->stick.y};
         draw_button_ring(l->stick, t.ts.stick_on);
@@ -447,6 +457,30 @@ void arcade_touch_scheme(TouchScheme scheme) {
     int n = read_fingers(pts);
     for (int i = 0; i < n; i++)
         set_add(&t.skip, pts[i].id);
+}
+
+void arcade_touch_controls(bool on) {
+    if (!t.on || t.game == on)
+        return;
+    t.game = on;
+    t.hub_fly = on;
+    t.osk_open = false;
+    t.back_arm = 0;
+    touch_release_all(&t.ts);
+    /* the finger that tapped to bring the controls up (or to leave them) is still down: not a press */
+    TouchPoint pts[TOUCH_MAX_POINTS];
+    int n = read_fingers(pts);
+    for (int i = 0; i < n; i++)
+        set_add(&t.skip, pts[i].id);
+}
+
+bool arcade_touch_zone_at(float x, float y) {
+    if (!t.on)
+        return false;
+    for (int i = 0; i < t.zone_n; i++)
+        if (in_rect(t.zones[i].r, x, y))
+            return true;
+    return false;
 }
 
 void arcade_touch_keys(const char *keys) {

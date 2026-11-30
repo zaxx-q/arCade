@@ -26,10 +26,10 @@ typedef struct SwcQuality {
     double max_render_scale;
 } SwcQuality;
 
-/* The tier a run starts in: "high" on a computer; a phone starts one step lower ("medium": no MSAA, a lighter
- * crowd, a smaller picture on a screen of three pixels per point), because its GPU and battery are smaller
- * and the adaptive scale can only trade resolution, not the MSAA or the density. The V key still cycles the
- * tiers. */
+/* The tier a run starts in: "high" on a computer; a phone starts on the lowest ("low": no MSAA, no mirror,
+ * a third of the traffic and no crowds, a smaller picture on a screen of three pixels per point), because its
+ * GPU and battery are small and the adaptive scale can only trade resolution, not the mirror, the MSAA or the
+ * density. The player raises it with the V key (the order is high, medium, low, high). */
 SwcTier swc_default_tier(bool phone);
 
 /* The tier's settings (an out-of-range tier gives "high"). The pointer stays valid for the whole run. */
@@ -78,5 +78,31 @@ void swc_adaptive_init(SwcAdaptiveScale *a, double min, double max);
 void swc_adaptive_set_range(SwcAdaptiveScale *a, double min, double max);
 /* frame_ms: time the last frame took. dt: seconds since the last call. True when the scale changed. */
 bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt);
+
+/* ---- the start-up check: is the GPU renderer too slow for this device? ----
+ * A phone's GPU may not keep up with the shaders even on the lowest tier with the render scale at its floor.
+ * The check watches the first seconds of a run only: if the frames stay badly slow after the adaptive scale
+ * has already given all it can, the front-end is told once to fall back to the CPU renderer. It never fires
+ * after that, and never at all once the player has chosen a renderer or a tier themselves (swc_watch_close):
+ * the player's choice is not undone. */
+
+#define SWC_WATCH_GRACE 4.0   /* seconds at the start that say nothing: shaders compile, the atlas builds */
+#define SWC_WATCH_WINDOW 45.0 /* the check is over this many seconds after the start, whatever happened */
+#define SWC_WATCH_BAD_MS 40.0 /* a smoothed frame time above this (under 25 frames a second) is bad... */
+#define SWC_WATCH_HOLD 3.0    /* ...and must stay bad this long, with the render scale at its floor */
+#define SWC_WATCH_STALL_MS                                                                                   \
+    500.0 /* a frame this long is a pause (the app was in the background), not slowness */
+
+typedef struct SwcStartupWatch {
+    bool open;            /* still watching */
+    double age, ema, bad; /* seconds watched, the smoothed frame time (ms), seconds it has been bad */
+} SwcStartupWatch;
+
+void swc_watch_init(SwcStartupWatch *w);
+/* One drawn frame: how long it took (ms), the seconds since the last call, and whether the render scale is at
+ * the floor of its tier already. True exactly once, when the GPU renderer should be given up. */
+bool swc_watch_update(SwcStartupWatch *w, double frame_ms, double dt, bool scale_at_floor);
+/* The player chose a renderer or a tier: the check is over and will never fire. */
+void swc_watch_close(SwcStartupWatch *w);
 
 #endif

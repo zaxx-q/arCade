@@ -22,6 +22,12 @@
  * stick, no action button, no keyboard button (they would sit on top of the menu and swallow the taps meant
  * for it). Only "back" stays, in the bottom left corner. Every other finger is the pointer.
  *
+ * A game that is flown or looked around with the fingers themselves (a camera) asks for TOUCH_SCHEME_FINGERS:
+ * no stick and no action button, the whole screen is the fingers'. Up to two fingers are pointers (the first
+ * is aim_x / aim_y and the second aim2_x / aim2_y, `touches` says how many), so a game can read a drag, a
+ * hold, a second finger and a pinch. "back" stays in the bottom left corner, the keyboard button takes the
+ * bottom right corner, and the soft keys stand above it.
+ *
  * A game that has a few hotkeys that matter (R = retry, P = pause) asks for them as soft keys. The buttons
  * stand in a column on the right edge, clear of the thumbs' two resting places: above the keyboard button
  * (where it exists), or where it would be on a tap-only screen. A soft key is a button like `back`: it acts
@@ -39,6 +45,8 @@
 
 #define TOUCH_MAX_POINTS 10 /* fingers followed at once; more are ignored */
 #define TOUCH_MAX_KEYS 4    /* soft keys a game can ask for at once */
+#define TOUCH_MAX_POINTERS                                                                                   \
+    2 /* fingers that are the pointer at once (TOUCH_SCHEME_FINGERS; the others, one) */
 
 typedef struct TouchPoint {
     int id; /* the finger's number: the same finger keeps it from touch down to touch up */
@@ -52,7 +60,8 @@ typedef struct TouchCircle {
 typedef enum TouchScheme {
     TOUCH_SCHEME_STICK = 0,  /* stick on the left, action button on the right (what every game starts with) */
     TOUCH_SCHEME_LEFT_RIGHT, /* a left button and a right button; `stick` and `action` are their circles */
-    TOUCH_SCHEME_POINTER     /* taps only: just `back` is a control (the other circles are not used) */
+    TOUCH_SCHEME_POINTER,    /* taps only: just `back` is a control (the other circles are not used) */
+    TOUCH_SCHEME_FINGERS     /* the fingers are the controls: two pointers; back, keys and soft keys only */
 } TouchScheme;
 
 typedef struct TouchLayout {
@@ -86,6 +95,7 @@ typedef struct TouchState {
     int hold_n;
     bool dir[4];                   /* stick direction of the last frame: left, right, up, down */
     float aim_x, aim_y;            /* where the pointer was last (stays when the finger is lifted) */
+    float aim2_x, aim2_y;          /* the same for the second pointer */
     float knob_x, knob_y;          /* -1..1: where the stick's knob is, for drawing */
     bool stick_on, action_on;      /* a finger is holding the control, for drawing */
     char soft[TOUCH_MAX_KEYS + 1]; /* the soft keys asked for: the characters they type */
@@ -103,6 +113,8 @@ typedef struct TouchOut {
     int typed; /* the soft key that was pressed this frame (its character), 0 for none */
     float aim_x, aim_y;
     bool fire, fire_pressed;
+    int touches;          /* fingers that are the pointer now: 0, or 1 (2 under TOUCH_SCHEME_FINGERS) */
+    float aim2_x, aim2_y; /* the second one, when touches == 2 */
 } TouchOut;
 
 void touch_init(TouchState *t);
