@@ -2,6 +2,8 @@
 #include "arcade/gfx.h"
 #include "sandbox_logic.h"
 
+static const char k_hint_touch[] =
+    "drag to paint   ELEMENT: choose what to paint   ERASER: wipe   - / +: brush size";
 static const char k_hint[] = "0-9 / [ ] / wheel: element   right-click a slot: 2nd element   X: swap   "
                              "+/-: brush   T: thermal   C: clear   R: reset   Space: pause";
 
@@ -51,31 +53,108 @@ static void draw_palette(const sbx_State *s, const ArcadeInput *in) {
     }
 }
 
+/* ---- the touch layout: a bar of big buttons, and the palette as a grid of chips over the world ----------
+ */
+
+static Rectangle rect_of(SbxRect r) {
+    Rectangle rec = {r.x, r.y, r.w, r.h};
+    return rec;
+}
+
+static const char *element_name(ElementId id) {
+    return sandbox_element(id)->name;
+}
+
+static void draw_button(SbxRect r, const char *label, int size, bool lit, Color accent) {
+    Rectangle rec = rect_of(r);
+    DrawRectangleRounded(rec, 0.18f, 6, Fade(accent, lit ? 0.30f : 0.10f));
+    DrawRectangleRoundedLinesEx(rec, 0.18f, 6, 2.0f, Fade(accent, lit ? 0.95f : 0.50f));
+    gfx_text_center(label, (int)(r.x + r.w / 2.0f), (int)(r.y + r.h / 2.0f - (float)size * 0.625f), size,
+                    lit ? ARC_COL_TEXT : Fade(ARC_COL_TEXT, 0.85f));
+}
+
+static void draw_touch_bar(const sbx_State *s) {
+    gfx_fill_below(SBX_PAL_Y - SBX_PAL_PAD, ARC_COL_PANEL);
+    const ElementDef *cur = sandbox_element(s->element);
+    SbxRect e = sbx_touch_button_rect(SBX_BTN_ELEMENT);
+    draw_button(e, "", 24, s->picker_open, ARC_COL_CYAN);
+    DrawRectangle((int)e.x + 18, (int)(e.y + e.h / 2.0f - 20.0f), 40, 40,
+                  gfx_rgba(cur->r, cur->g, cur->b, 255));
+    DrawRectangleLines((int)e.x + 18, (int)(e.y + e.h / 2.0f - 20.0f), 40, 40, Fade(WHITE, 0.5f));
+    gfx_text(element_name(s->element), (int)e.x + 72, (int)(e.y + e.h / 2.0f - 26.0f * 0.625f), 26,
+             ARC_COL_TEXT);
+
+    draw_button(sbx_touch_button_rect(SBX_BTN_ERASER), "ERASER", 22, s->element == EL_EMPTY, ARC_COL_MAGENTA);
+    draw_button(sbx_touch_button_rect(SBX_BTN_BRUSH_DOWN), "-", 40, false, ARC_COL_CYAN);
+    draw_button(sbx_touch_button_rect(SBX_BTN_BRUSH_UP), "+", 40, false, ARC_COL_CYAN);
+    SbxRect down = sbx_touch_button_rect(SBX_BTN_BRUSH_DOWN);
+    gfx_text_center(TextFormat("brush %d", s->brush), (int)(down.x + down.w + SBX_TB_LABEL_W / 2.0f),
+                    (int)(down.y + down.h / 2.0f - 20.0f * 0.625f), 20, ARC_COL_DIM);
+    draw_button(sbx_touch_button_rect(SBX_BTN_THERMAL), "THERMAL", 20, s->world.heat_view, ARC_COL_CYAN);
+    draw_button(sbx_touch_button_rect(SBX_BTN_PAUSE), s->paused ? "PLAY" : "PAUSE", 22, s->paused,
+                ARC_COL_CYAN);
+    bool ask_clear = s->confirm == SBX_BTN_CLEAR, ask_reset = s->confirm == SBX_BTN_RESET;
+    draw_button(sbx_touch_button_rect(SBX_BTN_CLEAR), ask_clear ? "TAP AGAIN" : "CLEAR", ask_clear ? 16 : 22,
+                ask_clear, ARC_COL_YELLOW);
+    draw_button(sbx_touch_button_rect(SBX_BTN_RESET), ask_reset ? "TAP AGAIN" : "RESET", ask_reset ? 16 : 22,
+                ask_reset, ARC_COL_YELLOW);
+}
+
+static void draw_picker(const sbx_State *s) {
+    DrawRectangle(0, 0, ARC_SCREEN_W, SBX_PAL_Y - SBX_PAL_PAD, Fade(BLACK, 0.62f)); /* the world, dimmed */
+    for (int i = 0; i < sandbox_palette_count(); i++) {
+        ElementId id = sandbox_palette_id(i);
+        const ElementDef *e = sandbox_element(id);
+        SbxRect r = sbx_picker_slot_rect(i);
+        Rectangle rec = rect_of(r);
+        bool picked = s->element == id;
+        DrawRectangleRounded(rec, 0.12f, 6, Fade(ARC_COL_PANEL, 0.96f));
+        DrawRectangleRoundedLinesEx(rec, 0.12f, 6, picked ? 3.0f : 1.0f,
+                                    picked ? ARC_COL_CYAN : Fade(WHITE, 0.25f));
+        DrawRectangle((int)(r.x + r.w / 2.0f) - 24, (int)r.y + 14, 48, 48, gfx_rgba(e->r, e->g, e->b, 255));
+        DrawRectangleLines((int)(r.x + r.w / 2.0f) - 24, (int)r.y + 14, 48, 48, Fade(WHITE, 0.4f));
+        int size = gfx_text_width(e->name, 20) > (int)r.w - 12 ? 16 : 20; /* long names shrink to fit */
+        gfx_text_center(e->name, (int)(r.x + r.w / 2.0f), (int)(r.y + r.h - 30.0f), size,
+                        picked ? ARC_COL_TEXT : Fade(ARC_COL_TEXT, 0.85f));
+    }
+}
+
 /* One frame: the world, the brush outline, the HUD, the temperature label and the palette. */
 static void draw_frame(const sbx_State *s, GfxSandboxView *view, const ArcadeInput *in) {
     ClearBackground(ARC_COL_BG);
     Rectangle dst = {0.0f, 0.0f, (float)(SBX_W * SBX_CELL), (float)(SBX_H * SBX_CELL)};
     gfx_sandbox_view_draw(view, &s->world, dst, WHITE);
-    if (!sbx_over_panel(in->aim_x, in->aim_y)) /* brush outline */
+    /* a mouse always has a pointer to outline; a finger only while it is down (and is not on the picker) */
+    if (!sbx_over_panel(in->aim_x, in->aim_y) && (!s->touch || (in->fire && !s->picker_open)))
         DrawCircleLines((int)in->aim_x, (int)in->aim_y, ((float)s->brush + 0.5f) * (float)SBX_CELL,
                         Fade(WHITE, 0.45f));
-    const char *probe = probe_text(s, in);
+    const char *probe = s->touch ? NULL : probe_text(s, in); /* nothing hovers on a touch screen */
+    const char *state =
+        TextFormat("%s%s", s->world.heat_view ? "   THERMAL VIEW" : "", s->paused ? "   PAUSED" : "");
     gfx_hud("SANDBOX", sbx_score(s),
-            TextFormat("L %s   R %s   brush %d%s%s", sandbox_element(s->element)->name,
-                       sandbox_element(s->element2)->name, s->brush,
-                       s->world.heat_view ? "   THERMAL VIEW" : "", s->paused ? "   PAUSED" : ""));
-    gfx_text(k_hint, 16, 42, 16, ARC_COL_DIM);
+            s->touch ? TextFormat("%s   brush %d%s", element_name(s->element), s->brush, state)
+                     : TextFormat("L %s   R %s   brush %d%s", element_name(s->element),
+                                  element_name(s->element2), s->brush, state));
+    gfx_text(s->touch ? k_hint_touch : k_hint, 16, 42, 16, ARC_COL_DIM);
     if (probe != NULL)
         draw_probe_tip(probe, in);
-    draw_palette(s, in);
+    if (s->touch) {
+        draw_touch_bar(s);
+        if (s->picker_open)
+            draw_picker(s);
+    } else {
+        draw_palette(s, in);
+    }
 }
 
 static GameResult play(const GameContext *ctx) {
     static sbx_State s; /* ~400 KB: must not live on the stack */
     static GfxSandboxView view;
     sbx_init(&s, ctx->seed);
+    sbx_set_touch(&s, arcade_touch_ui()); /* a phone: a bar of big buttons and a picker, not 40 tiny slots */
     gfx_sandbox_view_init(&view, &s.world);
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* a finger paints: no stick over the world, only Back */
     while (arcade_loop_running()) {
         ArcadeInput in;
         arcade_poll(&in);

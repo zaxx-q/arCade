@@ -23,6 +23,7 @@ Falling-sand toy on the shared `core/sandbox` engine (also animates the hub back
 
 ## Code style & conventions
 - Function prefix is `sbx_` (NOT `sandbox_`): `sandbox_*` belongs to the core engine.
+- Touch (Android): `sandbox_game.c` calls `sbx_set_touch(&s, arcade_touch_ui())` and asks `TOUCH_SCHEME_POINTER`. In touch mode the 40-slot palette (2 mm tall under a finger) becomes a bar of big buttons plus a picker grid; all of its geometry (`sbx_touch_button_rect`, `sbx_picker_slot_rect`) and behaviour (`touch_press`, `press_button`, the two-tap CLEAR / RESET) are pure logic in `sandbox_logic.c`, and the front-end draws exactly those rectangles. A press that starts on the UI never paints (`pal_hold`). The desktop path must not change: `s->touch` is false there.
 - The world struct is ~400 KB: keep it `static`, never a local variable.
 - New elements are added in `core/` (enum + `k_elements` row + `k_thermal` row + rule + test), not here; the palette, `[` `]`, wheel and clicks pick them up by themselves. This folder only maps input to elements.
 - Test: `ctest --preset logic -R "^sandbox\."` (also `core.sandbox` for the engine).

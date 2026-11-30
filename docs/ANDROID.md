@@ -9,7 +9,7 @@ arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, ta
 | Hasil | `arCade-vX.Y.Z-android-arm64.apk` di halaman Releases (satu file, seperti build Linux dan Windows) |
 | Perangkat | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung) |
 | Orientasi | landscape (kedua arah), layar penuh |
-| Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` (arsip, terkunci sampai vault terisi) ikut terbangun dan hampir semuanya sudah punya kontrol sentuh; **sandbox** dan **Synthwave City** belum (fase 3c dan 3d) |
+| Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` (arsip, terkunci sampai vault terisi) ikut terbangun dan hampir semuanya sudah punya kontrol sentuh; **Synthwave City** belum (fase 3d) |
 | Leaderboard online | **menyala** (fase 5, belum diuji di HP): libcurl + mbedTLS statis, sertifikat Mozilla di dalam aplikasi, izin INTERNET. Lihat [bawah](#leaderboard-online-di-android) |
 | Skor | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall |
 | Identitas aplikasi | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`) |
@@ -124,7 +124,7 @@ Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 | 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | selesai, belum diuji di HP | ya |
 | 5 | Leaderboard online (libcurl + mbedTLS) | selesai, belum diuji di HP | ya |
 | 3b | Tombol huruf di layar ("soft key") untuk R, P, U, C: ghost_loop, laser_mirrors, loop_lap | selesai, belum diuji di HP | ya |
-| 3c | Sandbox | M | ya |
+| 3c | Sandbox: bilah tombol besar dan kisi pemilih elemen untuk jari | selesai, belum diuji di HP | ya |
 | 3d | Synthwave City dengan sentuhan (dua stik) | L | ya |
 
 Fase 4 dan 5 didahulukan dari 3b-3d karena memberi pengaruh paling besar ke tampilan dan fitur, dan karena kontrolnya bisa disempurnakan setelah ada umpan balik dari HP.
@@ -145,7 +145,7 @@ Hasil membaca kode dan melihat tangkapan layar dengan `ARCADE_TOUCH_UI=1`; **bel
 | bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | selesai |
 | master_juggler | geser jari = gerakkan trampolin | `STICK` (bawaan) | diperiksa: tetap bawaan, karena pilihan level awal memakai Up/Down yang hanya ada di stik; jari lain tetap menggerakkan trampolin lewat penunjuk |
 | post_it | miring dengan mouse; klik = jeda | bawaan (stik = miring, ketuk = jeda) | M: perlu keputusan |
-| sandbox | palet ketuk; klik kanan, roda, +/-, T X C R Spasi | `POINTER` + baris soft key | M |
+| sandbox | satu jari melukis; bilah tombol besar: ELEMENT (membuka kisi pemilih), ERASER, kuas - dan +, THERMAL, PAUSE, CLEAR dan RESET (dua ketukan) | `POINTER` + bilah buatan game sendiri | selesai (palet desktop 23 satuan tidak bisa dipakai jari; tidak memakai soft key karena CLEAR dan RESET harus jauh dari tempat jari mulai melukis) |
 | synthwave_city | terbang bebas: WASD+QE, shift, seret = lihat, roda, banyak huruf | dua stik + tombol | L (setelah fase 4) |
 
 **Soft key** (fase 3b, selesai): `arcade_touch_keys("RPU")` menggambar tombol bulat kecil berhuruf yang mengirim `typed`, sehingga game tidak perlu tahu soal papan ketik layar. Satu fungsi baru di `gfx.h`; `ArcadeInput` dan fungsi loop yang ada tidak berubah. Logikanya murni C di `core/src/touch.c` (diuji `tests/test_touch.c`); jari skripnya diperiksa di `--smoke all` (build headless). Yang belum diketahui sampai dicoba di HP: apakah kolom di tepi kanan terjangkau jempol dengan nyaman, dan apakah ukurannya (jari-jari 28, area sentuh 1,3 kali lebih besar) cukup untuk ketukan yang tepat.

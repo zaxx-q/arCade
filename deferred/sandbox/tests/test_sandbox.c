@@ -410,6 +410,268 @@ static void test_painting_every_element_is_safe(void) {
     CHECK(sbx_score(&g_s) >= 0);
 }
 
+/* ---- the touch layout ---------------------------------------------------------------------------------- */
+
+static void finger(bool down, bool landed, float x, float y) {
+    ArcadeInput in = idle();
+    in.fire = down;
+    in.fire_pressed = landed;
+    in.aim_x = x;
+    in.aim_y = y;
+    sbx_step(&g_s, &in, ARC_DT);
+}
+
+/* a finger lands on (x, y) and lifts again */
+static void tap_at(float x, float y) {
+    finger(true, true, x, y);
+    finger(false, false, x, y);
+}
+
+static void tap_button(int button) {
+    SbxRect r = sbx_touch_button_rect(button);
+    tap_at(r.x + r.w / 2.0f, r.y + r.h / 2.0f);
+}
+
+static void init_touch(unsigned seed) {
+    sbx_init(&g_s, seed);
+    sbx_set_touch(&g_s, true);
+}
+
+static void test_touch_bar_layout_is_finger_sized_and_fits(void) {
+    float prev_right = SBX_TB_X - 10.0f; /* so the first button may start at SBX_TB_X */
+    for (int i = 0; i < SBX_BTN_COUNT; i++) {
+        SbxRect r = sbx_touch_button_rect(i);
+        CHECK(r.w >= 64.0f && r.h >= 64.0f); /* about 6 mm on a phone: a finger's pad */
+        CHECK(r.x >= SBX_TB_X && r.x + r.w <= (float)ARC_SCREEN_W);
+        CHECK(r.y >= (float)(SBX_PAL_Y - SBX_PAL_PAD) && r.y + r.h <= (float)ARC_SCREEN_H);
+        CHECK(r.x - prev_right >= 10.0f); /* in order, and apart */
+        prev_right = r.x + r.w;
+        CHECK_EQ_INT(sbx_touch_button_at(r.x + r.w / 2.0f, r.y + r.h / 2.0f), i);
+        CHECK_EQ_INT(sbx_touch_button_at(r.x, r.y), i);               /* the corner is inside */
+        CHECK(sbx_touch_button_at(r.x + r.w, r.y + r.h / 2.0f) != i); /* the far edge is not */
+    }
+    SbxRect down = sbx_touch_button_rect(SBX_BTN_BRUSH_DOWN), up = sbx_touch_button_rect(SBX_BTN_BRUSH_UP);
+    CHECK_NEAR(up.x - (down.x + down.w), SBX_TB_LABEL_W, 0.01); /* the brush size is written between them */
+    CHECK_EQ_INT(sbx_touch_button_at(5.0f, 5.0f), SBX_BTN_NONE);
+    CHECK_EQ_INT(sbx_touch_button_at(640.0f, 300.0f), SBX_BTN_NONE); /* the world is not a button */
+    SbxRect e = sbx_touch_button_rect(SBX_BTN_ELEMENT);
+    CHECK_EQ_INT(sbx_touch_button_at(e.x + e.w + 3.0f, e.y + e.h / 2.0f), SBX_BTN_NONE); /* a gap */
+    CHECK(SBX_TB_X > 112.0f); /* clear of the Back button in the bottom left corner of a 16:9 screen */
+}
+
+static void test_touch_picker_has_a_big_chip_for_every_element(void) {
+    int n = sandbox_palette_count();
+    CHECK(n <= SBX_PICK_COLS * 5); /* five rows fit above the bar */
+    for (int i = 0; i < n; i++) {
+        SbxRect r = sbx_picker_slot_rect(i);
+        CHECK(r.w >= 64.0f && r.h >= 64.0f);
+        CHECK(r.x >= 0.0f && r.x + r.w <= (float)ARC_SCREEN_W);
+        CHECK(r.y >= 0.0f && r.y + r.h <= (float)(SBX_PAL_Y - SBX_PAL_PAD)); /* over the world, not the bar */
+        CHECK_EQ_INT(sbx_picker_slot_at(r.x + r.w / 2.0f, r.y + r.h / 2.0f), i);
+        for (int j = i + 1; j < n; j++) {
+            SbxRect q = sbx_picker_slot_rect(j);
+            CHECK(r.x + r.w <= q.x || q.x + q.w <= r.x || r.y + r.h <= q.y || q.y + q.h <= r.y);
+        }
+    }
+    SbxRect first = sbx_picker_slot_rect(0);
+    CHECK_EQ_INT(sbx_picker_slot_at(first.x + first.w + 2.0f, first.y + 5.0f), -1); /* a gap */
+    SbxRect spare = sbx_picker_slot_rect(n);
+    CHECK_EQ_INT(sbx_picker_slot_at(spare.x + 5.0f, spare.y + 5.0f), -1); /* no chip after the last */
+}
+
+static void test_touch_element_button_opens_the_picker_and_a_chip_picks(void) {
+    init_touch(1);
+    sandbox_clear(&g_s.world);
+    CHECK(g_s.touch && g_s.brush == SBX_TOUCH_BRUSH);
+    tap_button(SBX_BTN_ELEMENT);
+    CHECK(g_s.picker_open);
+    int lava = sandbox_palette_index(EL_LAVA);
+    SbxRect r = sbx_picker_slot_rect(lava);
+    tap_at(r.x + r.w / 2.0f, r.y + r.h / 2.0f);
+    CHECK(!g_s.picker_open);
+    CHECK_EQ_INT(g_s.element, EL_LAVA);
+    CHECK_EQ_INT(sbx_score(&g_s), 0); /* picking is not painting, though the chip lies over the world */
+    CHECK(!g_s.painted);
+}
+
+static void test_touch_a_tap_beside_the_chips_only_closes_the_picker(void) {
+    init_touch(1);
+    sandbox_clear(&g_s.world);
+    tap_button(SBX_BTN_ELEMENT);
+    SbxRect first = sbx_picker_slot_rect(0);
+    tap_at(first.x - 20.0f, first.y + 20.0f); /* the world to the left of the grid */
+    CHECK(!g_s.picker_open && g_s.element == EL_SAND);
+    CHECK_EQ_INT(sbx_score(&g_s), 0); /* and it did not paint */
+    /* the ELEMENT button again, while open, closes it too */
+    tap_button(SBX_BTN_ELEMENT);
+    CHECK(g_s.picker_open);
+    tap_button(SBX_BTN_ELEMENT);
+    CHECK(!g_s.picker_open);
+}
+
+static void test_touch_a_press_on_the_ui_never_paints_even_when_dragged_into_the_world(void) {
+    init_touch(1);
+    sandbox_clear(&g_s.world);
+    SbxRect b = sbx_touch_button_rect(SBX_BTN_THERMAL);
+    finger(true, true, b.x + 5.0f, b.y + 5.0f);
+    finger(true, false, 600.0f, 200.0f); /* the finger slides up into the world */
+    finger(true, false, 610.0f, 210.0f);
+    CHECK_EQ_INT(sbx_score(&g_s), 0);
+    finger(false, false, 610.0f, 210.0f);
+    finger(true, true, 600.0f, 200.0f); /* a new touch on the world paints */
+    CHECK(sbx_score(&g_s) > 0 && g_s.painted);
+    /* a press in the gap between two buttons is the bar's too */
+    sandbox_clear(&g_s.world);
+    finger(false, false, 0.0f, 0.0f);
+    SbxRect e = sbx_touch_button_rect(SBX_BTN_ELEMENT);
+    finger(true, true, e.x + e.w + 4.0f, e.y + 20.0f);
+    finger(true, false, 600.0f, 200.0f);
+    CHECK_EQ_INT(sbx_score(&g_s), 0);
+}
+
+static void test_touch_a_finger_that_slides_onto_a_button_does_not_press_it(void) {
+    init_touch(1);
+    SbxRect b = sbx_touch_button_rect(SBX_BTN_PAUSE);
+    finger(true, true, 600.0f, 200.0f);
+    finger(true, false, b.x + 5.0f, b.y + 5.0f);
+    finger(false, false, b.x + 5.0f, b.y + 5.0f);
+    CHECK(!g_s.paused);
+}
+
+static void test_touch_eraser_button_toggles_and_remembers_the_material(void) {
+    init_touch(1);
+    sbx_select(&g_s, sandbox_palette_index(EL_WATER));
+    tap_button(SBX_BTN_ERASER);
+    CHECK_EQ_INT(g_s.element, EL_EMPTY);
+    tap_button(SBX_BTN_ERASER);
+    CHECK_EQ_INT(g_s.element, EL_WATER); /* back to what was in use */
+    /* pick a new material while erasing: the button goes back to that one, not to a stale one */
+    tap_button(SBX_BTN_ERASER);
+    sbx_select(&g_s, sandbox_palette_index(EL_OIL));
+    tap_button(SBX_BTN_ERASER);
+    CHECK_EQ_INT(g_s.element, EL_EMPTY);
+    tap_button(SBX_BTN_ERASER);
+    CHECK_EQ_INT(g_s.element, EL_OIL);
+    /* with the eraser chosen from the picker and nothing remembered: sand */
+    g_s.element = EL_EMPTY;
+    g_s.element2 = EL_EMPTY;
+    tap_button(SBX_BTN_ERASER);
+    CHECK_EQ_INT(g_s.element, EL_SAND);
+    /* and a finger on the world erases while it is on */
+    sandbox_clear(&g_s.world);
+    for (int x = 90; x < 110; x++)
+        for (int y = 40; y < 60; y++)
+            sandbox_set(&g_s.world, x, y, EL_STONE);
+    int before = sbx_score(&g_s);
+    tap_button(SBX_BTN_ERASER);
+    finger(true, true, 100.0f * SBX_CELL, 50.0f * SBX_CELL);
+    CHECK(sbx_score(&g_s) < before);
+}
+
+static void test_touch_brush_buttons_step_and_clamp(void) {
+    init_touch(1);
+    CHECK_EQ_INT(g_s.brush, SBX_TOUCH_BRUSH);
+    tap_button(SBX_BTN_BRUSH_UP);
+    CHECK_EQ_INT(g_s.brush, SBX_TOUCH_BRUSH + 1);
+    tap_button(SBX_BTN_BRUSH_DOWN);
+    tap_button(SBX_BTN_BRUSH_DOWN);
+    CHECK_EQ_INT(g_s.brush, SBX_TOUCH_BRUSH - 1);
+    for (int i = 0; i < 30; i++)
+        tap_button(SBX_BTN_BRUSH_UP);
+    CHECK_EQ_INT(g_s.brush, 12);
+    for (int i = 0; i < 30; i++)
+        tap_button(SBX_BTN_BRUSH_DOWN);
+    CHECK_EQ_INT(g_s.brush, 0);
+}
+
+static void test_touch_thermal_and_pause_buttons_toggle(void) {
+    init_touch(1);
+    CHECK(!g_s.world.heat_view && !g_s.paused);
+    tap_button(SBX_BTN_THERMAL);
+    CHECK(g_s.world.heat_view);
+    tap_button(SBX_BTN_THERMAL);
+    CHECK(!g_s.world.heat_view);
+    tap_button(SBX_BTN_PAUSE);
+    CHECK(g_s.paused);
+    unsigned t = g_s.ticks;
+    finger(false, false, 0.0f, 0.0f);
+    CHECK_EQ_INT(g_s.ticks, t); /* paused: the world stands still */
+    tap_button(SBX_BTN_PAUSE);
+    CHECK(!g_s.paused);
+}
+
+static void test_touch_clear_and_reset_need_a_second_tap(void) {
+    init_touch(1);
+    CHECK(sbx_score(&g_s) > 0); /* the starter scene */
+    tap_button(SBX_BTN_CLEAR);
+    CHECK(sbx_score(&g_s) > 0 && g_s.confirm == SBX_BTN_CLEAR); /* the first tap only asks */
+    tap_button(SBX_BTN_CLEAR);
+    CHECK_EQ_INT(sbx_score(&g_s), 0);
+    CHECK_EQ_INT(g_s.confirm, SBX_BTN_NONE);
+
+    /* the question times out */
+    tap_button(SBX_BTN_RESET);
+    CHECK(g_s.confirm == SBX_BTN_RESET && sbx_score(&g_s) == 0);
+    for (int i = 0; i < SBX_CONFIRM_FRAMES + 2; i++)
+        finger(false, false, 0.0f, 0.0f);
+    CHECK_EQ_INT(g_s.confirm, SBX_BTN_NONE);
+    tap_button(SBX_BTN_RESET);
+    CHECK(sbx_score(&g_s) == 0); /* it asked again instead of resetting */
+    tap_button(SBX_BTN_RESET);
+    CHECK(sbx_score(&g_s) > 0); /* the starter scene is back */
+
+    /* another button calls the question off, and the next tap on Clear only asks */
+    tap_button(SBX_BTN_CLEAR);
+    tap_button(SBX_BTN_THERMAL);
+    CHECK_EQ_INT(g_s.confirm, SBX_BTN_NONE);
+    tap_button(SBX_BTN_CLEAR);
+    CHECK(sbx_score(&g_s) > 0 && g_s.confirm == SBX_BTN_CLEAR);
+    /* arming one button and tapping the other does not run either */
+    tap_button(SBX_BTN_RESET);
+    CHECK(sbx_score(&g_s) > 0 && g_s.confirm == SBX_BTN_RESET);
+}
+
+static void test_touch_painting_in_the_world_uses_the_finger_sized_brush(void) {
+    init_touch(1);
+    sandbox_clear(&g_s.world);
+    finger(true, true, 100.0f * SBX_CELL, 20.0f * SBX_CELL);
+    int small = sbx_score(&g_s);
+    CHECK(small > 0 && g_s.painted);
+    init_touch(1);
+    sandbox_clear(&g_s.world);
+    g_s.brush = 3; /* the desktop's */
+    finger(true, true, 100.0f * SBX_CELL, 20.0f * SBX_CELL);
+    CHECK(sbx_score(&g_s) < small); /* the touch brush paints more under one finger */
+    sbx_set_touch(&g_s, false);
+    CHECK(!g_s.touch && g_s.brush == 3);
+}
+
+static void test_touch_mode_ignores_the_right_button_on_the_bar(void) {
+    init_touch(1);
+    ElementId before = g_s.element2;
+    ArcadeInput in = idle();
+    in.alt = in.alt_pressed = true;
+    in.aim_x = sbx_touch_button_rect(SBX_BTN_THERMAL).x + 10.0f;
+    in.aim_y = SBX_TB_Y + 10.0f;
+    sbx_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.element2, before); /* the desktop palette's right-click means nothing on the bar */
+}
+
+static void test_touch_monkey_is_safe(void) {
+    init_touch(3);
+    ArcadeMonkey m;
+    arcade_monkey_init(&m, 11);
+    for (int i = 0; i < 4000; i++) {
+        ArcadeInput in;
+        arcade_monkey_next(&m, &in);
+        sbx_step(&g_s, &in, ARC_DT);
+        CHECK(g_s.brush >= 0 && g_s.brush <= 12);
+        CHECK(sandbox_palette_index(g_s.element) >= 0 || g_s.element == EL_EMPTY);
+        CHECK(g_s.confirm == SBX_BTN_NONE || g_s.confirm == SBX_BTN_CLEAR || g_s.confirm == SBX_BTN_RESET);
+        CHECK(g_s.confirm_t >= 0 && g_s.confirm_t <= SBX_CONFIRM_FRAMES);
+    }
+}
+
 int main(void) {
     RUN(test_init_and_idle_stepping);
     RUN(test_select_element_and_paint);
@@ -430,5 +692,18 @@ int main(void) {
     RUN(test_thermal_view_key_toggles);
     RUN(test_the_starter_kettle_heats_and_boils);
     RUN(test_painting_every_element_is_safe);
+    RUN(test_touch_bar_layout_is_finger_sized_and_fits);
+    RUN(test_touch_picker_has_a_big_chip_for_every_element);
+    RUN(test_touch_element_button_opens_the_picker_and_a_chip_picks);
+    RUN(test_touch_a_tap_beside_the_chips_only_closes_the_picker);
+    RUN(test_touch_a_press_on_the_ui_never_paints_even_when_dragged_into_the_world);
+    RUN(test_touch_a_finger_that_slides_onto_a_button_does_not_press_it);
+    RUN(test_touch_eraser_button_toggles_and_remembers_the_material);
+    RUN(test_touch_brush_buttons_step_and_clamp);
+    RUN(test_touch_thermal_and_pause_buttons_toggle);
+    RUN(test_touch_clear_and_reset_need_a_second_tap);
+    RUN(test_touch_painting_in_the_world_uses_the_finger_sized_brush);
+    RUN(test_touch_mode_ignores_the_right_button_on_the_bar);
+    RUN(test_touch_monkey_is_safe);
     return TEST_SUMMARY();
 }

@@ -591,6 +591,25 @@ static int run_touch_check(int *ran) {
     return failed == 0 ? 0 : 1;
 }
 
+/* A game that draws a touch layout of its own (the sandbox's bar of buttons and picker) is played once more
+ * with the touch screen on and no finger on it: the layout must draw and the frame must not be flat. The
+ * layout's rules are unit-tested; this is the front-end that draws them. Returns 1 if it failed. */
+static int run_touch_layout_game(const GameDef *g, const GameContext *base, char *shot, size_t shot_size,
+                                 const char *out_dir, int *ran) {
+    GameContext ctx = *base;
+    ctx.max_frames = 90;
+    snprintf(shot, shot_size, "%s/%s_touch.png", out_dir, g->id);
+    ctx.screenshot_path = shot;
+    arcade_touch_test_begin();
+    GameResult r = g->play(&ctx);
+    arcade_touch_test_end();
+    bool ok = r.score >= 0 && arcade_screenshot_ok();
+    printf("SMOKE %-14s touch layout frames<=%d screenshot=%s -> %s\n", g->id, ctx.max_frames, shot,
+           ok ? "OK" : "FAIL");
+    (*ran)++;
+    return ok ? 0 : 1;
+}
+
 int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_dir) {
     arcade_gfx_init_sized(true, assets_dir, opt->width, opt->height, false); /* --size: the frame size */
     if (!IsWindowReady()) {
@@ -634,6 +653,8 @@ int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_di
         if (!ok)
             failed++;
         ran++;
+        if (strcmp(g->id, "sandbox") == 0) /* the one game whose touch screen is drawn differently */
+            failed += run_touch_layout_game(g, &ctx, shot, sizeof(shot), opt->out_dir, &ran);
     }
     if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0)
         failed += run_hub_previews(opt, app, data_dir, assets_dir, &ran) + run_vault_check(opt, &ran) +

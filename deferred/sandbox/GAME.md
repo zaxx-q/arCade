@@ -53,6 +53,11 @@ Lava yang baru dituang di atas batu: bagian tengahnya masih jingga terang, tepi 
 - `[` dan `]` atau scroll mouse berpindah ke elemen pertama sebelumnya/berikutnya (berputar, elemen tersembunyi dilewati). `X` menukar elemen pertama dan kedua.
 - `+`/`-` mengubah ukuran kuas, Space menjeda, `C` membersihkan, `R` mengembalikan scene awal (huruf besar atau kecil sama saja).
 
+**Di layar sentuh (Android)** satu jari melukis dan hanya tombol Back dari lapisan sentuh yang tersisa (`TOUCH_SCHEME_POINTER`). Palet 40 kotak (tinggi 23 satuan, sekitar 2 mm di HP) tidak bisa dipakai jari, jadi panel bawah menjadi bilah tombol besar dan palet menjadi kisi kotak besar di atas dunia (`s->touch`, dinyalakan `sbx_set_touch(&s, arcade_touch_ui())`; jalur mouse tidak berubah):
+- Bilah (y 630-710, mulai di x 140 supaya tidak menimpa tombol Back): **ELEMENT** (menunjukkan yang sedang dilukis; ketuk membuka kisi, ketuk kotak memilih dan menutup, ketuk di luar kotak hanya menutup), **ERASER** (ke penghapus, dan ketuk lagi kembali ke bahan terakhir; pasangan tombol `X`), **-** dan **+** (kuas, awalnya 6 karena jari lebih lebar dari pointer), **THERMAL** (`T`), **PAUSE** (Space), **CLEAR** (`C`) dan **RESET** (`R`). CLEAR dan RESET meminta **ketukan kedua dalam 2 detik** (tombol berubah jadi "TAP AGAIN"); tombol lain membatalkan pertanyaannya, supaya jari yang salah tekan tidak menghapus karya.
+- Tombol bekerja saat jari mendarat di atasnya. Tekanan yang dimulai di bilah atau kisi tidak pernah melukis, juga bila jari lalu bergeser ke dunia; jari yang bergeser dari dunia ke tombol tidak menekannya. Klik kanan, roda, dan elemen kedua tidak ada di layar sentuh (pakai ERASER). Label suhu di bawah pointer juga tidak ada (tidak ada hover); gunakan THERMAL.
+- Papan ketik tetap berfungsi bila ada (huruf, angka, `[` `]`).
+
 Catatan dari kode: `C`, `R`, `T`, dan `X` dibaca sebagai huruf kecil maupun besar (`typed == 'c' || typed == 'C'`, dan seterusnya). Space dan Enter sama-sama menjeda (`action_pressed`). Menekan mouse (kiri atau kanan) di palet tidak melukis ke dunia di bawahnya, dan menyeret mouse dari palet ke dunia juga tidak melukis sampai tombol dilepas dan ditekan lagi (`pal_hold` untuk kiri, `pal_hold2` untuk kanan).
 
 ## Elemen
@@ -129,7 +134,7 @@ Rumusnya (`sbx_score`): `lebar * tinggi - jumlah sel kosong`. Game ini tidak pun
 | `deferred/sandbox/sandbox_logic.h` | `sbx_State`, `SBX_W/H/CELL`, geometri palet `SBX_PAL_*`, fungsi publik `sbx_*` | menambah field state game atau mengubah tata letak palet |
 | `deferred/sandbox/sandbox_logic.c` | `handle_keys`, `build_scene` (termasuk panci di atas Heater), `sbx_step`, `sbx_probe`, klik palet kiri dan kanan, skor, batas kuas | menambah tombol atau alat baru |
 | `deferred/sandbox/sandbox_game.c` | Loop raylib, `draw_frame`, `draw_palette`, label suhu, HUD, `game_sandbox_def` | mengubah tampilan palet, label suhu, atau teks di menu |
-| `deferred/sandbox/tests/test_sandbox.c` | 19 unit test untuk lapisan game | menambah tombol atau alat |
+| `deferred/sandbox/tests/test_sandbox.c` | 32 unit test untuk lapisan game (13 untuk tata letak sentuh) | menambah tombol atau alat |
 | `tests/test_sandbox.c` (di root repo) | 90 unit test untuk engine (`core.sandbox`) | menambah elemen atau aturan |
 | `core/gfx/gfx_draw.c` | `gfx_sandbox_view_draw`: memindahkan `sandbox_pixel` ke tekstur | jarang |
 | `app/backdrop.c` | Animasi pasir dan air di belakang menu hub (memakai engine yang sama) | mengubah background hub |
@@ -269,6 +274,19 @@ Lapisan game (`deferred/sandbox/tests/test_sandbox.c`, nama test CTest `sandbox.
 | `test_thermal_view_key_toggles` | `t` dan `T` membalik tampilan termal; `C` tidak mengubahnya |
 | `test_the_starter_kettle_heats_and_boils` | Panci di scene awal: air menghangat lewat baja, pelat baja jauh lebih panas, lalu air mendidih (uap muncul) tanpa membakar ruangan |
 | `test_painting_every_element_is_safe` | Melukis tiap elemen dari palet lalu menjalankan 600 tick tidak merusak apa pun |
+| `test_touch_bar_layout_is_finger_sized_and_fits` | Tiap tombol bilah minimal 64 x 64 satuan, di dalam jendela, di bawah dunia, berurutan dan terpisah; titik tengah mengenai tombolnya sendiri, celah dan dunia tidak mengenai apa pun; bilah mulai di kanan tombol Back |
+| `test_touch_picker_has_a_big_chip_for_every_element` | Setiap elemen punya kotak besar di kisi, di atas bilah, tanpa tumpang tindih; celah dan kotak setelah yang terakhir mengembalikan -1 |
+| `test_touch_element_button_opens_the_picker_and_a_chip_picks` | ELEMENT membuka kisi; mengetuk kotak memilih elemen, menutup kisi, dan tidak melukis walau kotak ada di atas dunia |
+| `test_touch_a_tap_beside_the_chips_only_closes_the_picker` | Ketukan di luar kotak (juga tombol ELEMENT lagi) hanya menutup, tanpa memilih dan tanpa melukis |
+| `test_touch_a_press_on_the_ui_never_paints_even_when_dragged_into_the_world` | Jari yang mendarat di tombol atau celah bilah lalu bergeser ke dunia tidak melukis; sentuhan baru di dunia melukis |
+| `test_touch_a_finger_that_slides_onto_a_button_does_not_press_it` | Jari yang mendarat di dunia lalu bergeser ke PAUSE tidak menjeda |
+| `test_touch_eraser_button_toggles_and_remembers_the_material` | ERASER bolak-balik antara penghapus dan bahan terakhir (juga bahan yang baru dipilih saat menghapus; pasir bila tidak ada); jari menghapus saat ERASER menyala |
+| `test_touch_brush_buttons_step_and_clamp` | - dan + mengubah kuas satu langkah dan dijepit 0 sampai 12 |
+| `test_touch_thermal_and_pause_buttons_toggle` | THERMAL membalik tampilan termal; PAUSE menghentikan dan melanjutkan dunia |
+| `test_touch_clear_and_reset_need_a_second_tap` | CLEAR dan RESET hanya bertanya pada ketukan pertama, bekerja pada yang kedua, kedaluwarsa setelah `SBX_CONFIRM_FRAMES`, dibatalkan tombol lain; setelah satu tombol bertanya, mengetuk yang satunya hanya menanyakan yang itu |
+| `test_touch_painting_in_the_world_uses_the_finger_sized_brush` | Kuas sentuh (6) melukis lebih banyak daripada kuas desktop (3); mematikan mode sentuh mengembalikan 3 |
+| `test_touch_mode_ignores_the_right_button_on_the_bar` | Klik kanan di bilah tidak mengubah elemen kedua (artinya hanya ada di palet desktop) |
+| `test_touch_monkey_is_safe` | 4000 langkah input acak dalam mode sentuh: kuas 0-12, pertanyaan konfirmasi dan waktunya selalu dalam batas |
 
 Engine (`tests/test_sandbox.c`, nama test CTest `core.sandbox`, 90 test). Kelompoknya:
 
