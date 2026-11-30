@@ -90,7 +90,7 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 | Large struct (> ~50 KB) | `static` storage in `*_game.c`, never a local |
 | raylib function unsure | `docs/raylib_subset.md`, else `build/<preset>/_deps/raylib-src/src/raylib.h` (6.x differs from 5.x) |
 | Need file/network/OS API | don't: standard C only |
-| Need the network | not in games or core: only the hub, through `app/net_curl.c` (libcurl, optional via `ARCADE_ONLINE`; releases build it in statically, `ARCADE_ONLINE_BUNDLE_CURL`); the protocol and retries are plain C in `core/src/lbnet.c` |
+| Need the network | not in games or core: only the hub, through `app/net_curl.c` (libcurl, optional via `ARCADE_ONLINE`; releases build it in statically, `ARCADE_ONLINE_BUNDLE_CURL`; on Android with mbedTLS and certificates compiled in, `ARCADE_CURL_TLS`); the protocol and retries are plain C in `core/src/lbnet.c` |
 | Need a data file (image, sound, text) | put it in `assets/` and read it with `arc_asset_load` (it is compiled into the exe) |
 | Adding dependency | Ask first |
 
@@ -123,7 +123,7 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 
 ## Codebase State
 - 18 games run and are unit-tested: 4 on the hub menu (`games/`: `beat_dodge` (Dodge and Catch modes), `different_color`, `gritty_golf`, `loop_lap`) and 14 in `deferred/` (reachable through the hub vault or `arCade --all`). `deferred/synthwave_city` is also the hub's live backdrop (`app/backdrop.c` runs it as a guest behind the menu, through `synthwave_city_session.h`), so that folder must exist. `gritty_golf` is a complete vendored game (25 levels) wrapped by an adapter; `different_color`, `loop_lap` and most of `deferred/` are complete ports of rules from the sibling project `simple-games`, and `deferred/synthwave_city` is a C port (bit-exact city plan and song) of the MIT-licensed web project Synthwave_City (see `THIRD_PARTY_NOTICES.md`); the rest are **placeholders** with their core mechanic working (remaining work is marked `TODO(<owner>)`: `grep -rn "TODO(" games deferred core app`).
-- Not verified locally: Windows MSVC build and native Windows runs (CI job `windows-msvc` is non-blocking until green once); the Android build outside CI (CI compiled it with the real NDK and the owner ran it on a phone; this sandbox cannot, and the newest touch schemes and the OpenGL ES 3.0 GPU city are unit/smoke-tested only (`tools/check_es3.sh` runs the ES 3.0 path on Mesa); see `docs/ANDROID.md`).
+- Not verified locally: Windows MSVC build and native Windows runs (CI job `windows-msvc` is non-blocking until green once); the Android build outside CI (CI compiled it with the real NDK and the owner ran it on a phone; this sandbox cannot, and the newest touch schemes and the OpenGL ES 3.0 GPU city are unit/smoke-tested only (`tools/check_es3.sh` runs the ES 3.0 path on Mesa) and the Online tab over mbedTLS (`tools/tests/test_online_tls.sh` runs that stack against a local server); see `docs/ANDROID.md`).
 
 ## Terminology
 | Term | Means |

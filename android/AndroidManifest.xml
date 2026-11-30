@@ -6,10 +6,12 @@
   them to aapt2, so that the number comes from the release and not from a file that could be forgotten.
   The package name is the app's identity on the phone: scores, the signing key and updates are tied to it, so it
   must not change once people have installed the app (docs/ANDROID.md).
-  No <uses-permission>: the Online leaderboard is off in the Android build for now (docs/ANDROID.md: it needs
-  android.permission.INTERNET).
+  One permission only, INTERNET (a "normal" one: no dialog, nothing to accept): the Online leaderboard talks to
+  its server over HTTPS and nothing else does. tools/verify_apk.sh fails the build when any other permission shows up.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.zaxx_q.arcade">
+
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- raylib draws with OpenGL ES 3.0 (the Synthwave City GPU renderer needs it), and the game cannot be played without a touch screen. -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />

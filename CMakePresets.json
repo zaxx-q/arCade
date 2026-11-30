@@ -42,7 +42,8 @@
         "ANDROID_ABI": "arm64-v8a",
         "ANDROID_PLATFORM": "android-26",
         "ARCADE_BUILD_TESTS": "OFF",
-        "ARCADE_ONLINE": "OFF",
+        "ARCADE_ONLINE": "ON",
+        "ARCADE_ONLINE_BUNDLE_CURL": "ON",
         "ARCADE_WERROR": "OFF"
       }
     },

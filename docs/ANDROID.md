@@ -10,7 +10,7 @@ arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, ta
 | Perangkat | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung) |
 | Orientasi | landscape (kedua arah), layar penuh |
 | Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` ikut terbangun tetapi **belum punya kontrol sentuh** (arsip tetap terkunci sampai vault terisi) |
-| Leaderboard online | **mati** di build Android (tab Online tidak muncul). Cara menyalakannya nanti: lihat [bawah](#leaderboard-online-di-android-hasil-riset) |
+| Leaderboard online | **menyala** (fase 5, belum diuji di HP): libcurl + mbedTLS statis, sertifikat Mozilla di dalam aplikasi, izin INTERNET. Lihat [bawah](#leaderboard-online-di-android) |
 | Skor | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall |
 | Identitas aplikasi | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`) |
 
@@ -121,7 +121,7 @@ Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 | 2 | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat) | selesai | ya |
 | 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai) | selesai | cepat |
 | 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | selesai, belum diuji di HP | ya |
-| 5 | Leaderboard online (libcurl + mbedTLS) | M | ya |
+| 5 | Leaderboard online (libcurl + mbedTLS) | selesai, belum diuji di HP | ya |
 | 3b | Tombol pintas di layar ("soft key") untuk R, P, U, C dan sejenisnya | M | ya |
 | 3c | Sandbox | M | ya |
 | 3d | Synthwave City dengan sentuhan (dua stik) | L | ya |
@@ -169,11 +169,11 @@ Cara memeriksanya tanpa HP: `bash tools/check_es3.sh` membangun arCade terhadap 
 2. Target HDR RGBA16F pada ES 3.0 memerlukan ekstensi `EXT_color_buffer_half_float` atau `float` (bagian inti ES 3.2); target yang tidak lengkap ditolak dan renderer CPU dipakai (peringatan `SWC: a WxH float render target is not complete` di logcat).
 3. Kinerja dan panas di GPU HP: belum pernah diukur. Jika "medium" masih berat, turunkan ke "low" (tombol V) dan beri tahu angkanya; jika ringan, "high" bisa dijadikan bawaan lagi.
 
-## Leaderboard online di Android: hasil riset
+## Leaderboard online di Android
 
-Tab Online dimatikan di Android (`ARCADE_ONLINE=OFF` di preset; `app/CMakeLists.txt` memaksanya OFF). Transportnya sudah terpisah dari protokol (`LbnTransport`), server berupa HTTPS biasa, dan skor serta token disimpan di folder data pribadi aplikasi (`internalDataPath`). Yang khusus Android hanya dua: library TLS dan daftar sertifikat tepercaya.
+Dikerjakan di fase 5; **belum diuji di HP** (server asli tidak terjangkau dari lingkungan pengembangan, dan NDK belum pernah dijalankan di sana: CI yang pertama membangunnya). Transportnya sudah terpisah dari protokol (`LbnTransport`), server berupa HTTPS biasa, dan skor serta token disimpan di folder data pribadi aplikasi (`internalDataPath`). Yang khusus Android hanya dua: library TLS dan daftar sertifikat tepercaya.
 
-**Rekomendasi: libcurl + mbedTLS (statis) + bundel CA Mozilla yang ditanam di aplikasi.**
+**Dipilih: libcurl + mbedTLS (statis) + bundel CA Mozilla yang ditanam di aplikasi.**
 
 | Opsi | Biaya | Risiko | Catatan |
 |------|-------|--------|---------|
@@ -182,17 +182,25 @@ Tab Online dimatikan di Android (`ARCADE_ONLINE=OFF` di preset; `app/CMakeLists.
 | JNI `HttpURLConnection` | tanpa library TLS; memakai penyimpanan sertifikat dan proxy sistem | tinggi: jalur kode berbeda, tidak bisa diuji di desktop atau CI | cadangan jika TLS/CA bermasalah |
 | Cronet, BoringSSL | berat (C++/Go) | tinggi | ditolak |
 
-Percobaan di Linux x86 (di luar repo): curl 8.23.0 (yang sudah di-pin) dengan mbedTLS 3.6.4 lewat FetchContent. `FindMbedTLS.cmake` milik curl hanya butuh empat variabel (`MBEDTLS_INCLUDE_DIR`, `MBEDTLS_LIBRARY`, `MBEDX509_LIBRARY`, `MBEDCRYPTO_LIBRARY`; nama target CMake bisa dipakai sebagai pengganti jalur berkas). Hasil: `net_curl.c`, probe, dan `test_online` terbangun dengan `-Werror`; `test_online` 8 dari 8 lulus; biner tanpa satu pun simbol OpenSSL dan tanpa library TLS dinamis; permintaan HTTPS nyata terverifikasi lewat `CURLOPT_CAINFO` (berkas) maupun `CURLOPT_CAINFO_BLOB` (di memori), dan kontrol negatif (CA yang salah) gagal dengan kode 60 seperti seharusnya.
+Apa yang ada di repo sekarang:
 
-**Yang tidak terbukti:** kompilasi silang NDK (akan terlihat di CI); server asli (tidak terjangkau dari lingkungan ini); dan apakah aplikasi NDK boleh membaca folder sertifikat sistem. Sumber saling bertentangan: Android 14 memindahkan sertifikat ke APEX conscrypt (`/apex/com.android.conscrypt/cacerts`), dan satu balasan di milis curl (2019) menduga aplikasi NDK tidak boleh membaca `/system/etc/security/cacerts`. Karena itu bundel CA ditanam di aplikasi (`CURLOPT_CAINFO_BLOB`): hasilnya sama di desktop, CI, dan HP, serta bisa diuji. Pembacaan folder sistem bisa ditambahkan di depannya sebagai tambahan, bukan sandaran.
-
-Langkah:
-
-1. **Build.** Tambahkan jalur `mbedtls` di `cmake/ArcadeCurl.cmake` (FetchContent dengan URL + SHA-256, seperti curl) dan pilih jalur itu di Android; hapus penjaga Android di `app/CMakeLists.txt`; ubah `ARCADE_ONLINE` di preset `android-arm64`. Library tetap statis, jadi `ALLOWED_NEEDED` di `tools/verify_apk.sh` tidak berubah (dan pemeriksaan itu tetap menangkap `libcurl.so` yang tak sengaja dinamis).
-2. **Sertifikat.** Tanam bundel CA Mozilla di `assets/` (lisensi MPL-2.0), muat dengan `arc_asset_load`, dan berikan ke curl lewat `CURLOPT_CAINFO_BLOB` di `app/net_curl.c`; tambahkan skrip pembaruan dengan pemeriksaan SHA-256. Skor tetap tidak boleh dikirim tanpa memeriksa sertifikat server.
-3. **Izin.** `<uses-permission android:name="android.permission.INTERNET"/>` di manifest (izin "normal": tidak ada dialog). `tools/verify_apk.sh` dan `tools/tests/test_build_apk.sh` sekarang menolak semua izin: ubah menjadi hanya mengizinkan INTERNET bila online menyala.
+1. **Build.** `cmake/ArcadeCurl.cmake` punya jalur `mbedtls` (FetchContent dengan URL + SHA-256, seperti curl; mbedTLS 3.6.8, jalur LTS) dan memilihnya otomatis di Android; opsi `ARCADE_CURL_TLS` (`AUTO`, `OPENSSL`, `SCHANNEL`, `MBEDTLS`) memilih manual, dan `MBEDTLS` juga jalan di Linux, itulah cara jalur Android dicoba tanpa HP. `FindMbedTLS.cmake` milik curl hanya butuh empat variabel (`MBEDTLS_INCLUDE_DIR`, `MBEDTLS_LIBRARY`, `MBEDX509_LIBRARY`, `MBEDCRYPTO_LIBRARY`; nama target CMake bisa dipakai sebagai pengganti jalur berkas). Di `app/CMakeLists.txt`, Android selalu memakai libcurl bawaan; preset `android-arm64` memakai `ARCADE_ONLINE=ON` dan `ARCADE_ONLINE_BUNDLE_CURL=ON`; program uji desktop (`test_online`, `arcade_online_probe`) tidak dibangun untuk Android. Library tetap statis, jadi `ALLOWED_NEEDED` di `tools/verify_apk.sh` tidak berubah (dan pemeriksaan itu tetap menangkap `libcurl.so` yang tak sengaja dinamis).
+2. **Sertifikat.** Aplikasi NDK mungkin tidak boleh membaca folder sertifikat sistem (sumber saling bertentangan: Android 14 memindahkannya ke APEX conscrypt, `/apex/com.android.conscrypt/cacerts`), maka daftar akar Mozilla ditanam di aplikasi: `assets/certs/cacert.pem` (113 sertifikat, NSS `NSS_3_134_RTM`, MPL-2.0), dibuat ulang dengan `bash tools/update_ca_bundle.sh [tag NSS]` (hasilnya sama persis dari masukan yang sama; skrip memeriksa SHA-256 tarball curl yang dipakai). `app/net_curl.c` memuatnya dengan `arc_asset_load` dan memberikannya ke curl lewat `CURLOPT_CAINFO_BLOB` (dari memori, tanpa salinan). Berkas `$SSL_CERT_FILE` menggantikannya bila ada (konvensi OpenSSL; dipakai uji lokal). Bila tidak ada daftar sama sekali, permintaan HTTPS gagal seperti server tak terjangkau ("offline"): skor tidak pernah dikirim tanpa memeriksa sertifikat server. Daftar itu menua: perbarui sesekali dan bila ada CA besar yang dicabut kepercayaannya.
+3. **Izin.** Manifest meminta `android.permission.INTERNET` dan tidak ada yang lain (izin "normal": tidak ada dialog). `tools/verify_apk.sh` sekarang mensyaratkan persis izin itu (tanpa INTERNET atau dengan izin lain: gagal), dan `tools/tests/test_build_apk.sh` memeriksa manifest di sumbernya.
 4. **Lisensi.** `THIRD_PARTY_NOTICES.md`: curl, mbedTLS (Apache-2.0 atau GPL-2.0+; dipakai di bawah Apache-2.0), bundel CA Mozilla (MPL-2.0).
-5. **Uji di HP:** tab Online muncul, nama pemain dengan papan ketik layar, kirim dan lihat skor; matikan jaringan lalu pastikan pesan "offline"; pasang tanggal yang salah untuk melihat kesalahan sertifikat.
+
+Yang sudah dicoba di Linux x86 (jalur TLS yang sama dengan Android, tanpa NDK):
+
+- `net_curl.c`, probe, dan `test_online` terbangun dengan `-Werror` dan mbedTLS 3.6.8; `test_online` 8 dari 8 lulus; biner tanpa satu pun simbol OpenSSL dan tanpa library TLS dinamis.
+- mbedTLS mem-parse ke-113 sertifikat bundel (tanpa yang dilewati).
+- `bash tools/tests/test_online_tls.sh` menjalankan klien yang asli terhadap server HTTPS di localhost dengan sertifikat buatan sendiri: CA yang diberikan lewat `SSL_CERT_FILE` diterima dan permintaan sampai ke server; CA yang tidak dikenal (hanya daftar Mozilla di dalam program) ditolak dan **tidak ada** permintaan yang terkirim; nama yang tidak ada di sertifikat (`127.0.0.2`) ditolak dan tidak ada permintaan yang terkirim. Dua uji tolak itu sama pentingnya dengan yang pertama: membuktikan program benar-benar memeriksa lawan bicaranya. CI menjalankannya sebagai job `online-tls` (belum wajib).
+
+**Yang tidak terbukti, dan harus dicoba di HP:**
+
+1. Kompilasi silang NDK untuk curl dan mbedTLS (job `android` di CI yang pertama menunjukkannya) dan ukuran akhir `.so`.
+2. Server asli (`arcade-leaderboard...workers.dev`): rantai sertifikatnya harus berakhir di salah satu dari 113 akar itu (rantai Google Trust Services atau Let's Encrypt, yang ada di daftar, jadi seharusnya baik).
+3. Perilaku jaringan di HP: DNS dan IPv6 lewat `getaddrinfo`, berpindah Wi-Fi ke data seluler, mode hemat data, jeda sekitar puluhan milidetik saat jabat tangan TLS pertama (daftar 113 sertifikat di-parse sekali per koneksi baru, dan `net_poll` berjalan di jalur bingkai).
+4. Uji di HP: tab Online muncul, nama pemain dengan papan ketik layar, kirim dan lihat skor; matikan jaringan lalu pastikan pesan "offline"; pasang tanggal yang salah untuk melihat kesalahan sertifikat (harus tampil offline, bukan mengirim tanpa pemeriksaan).
 
 ## Batasan dan pekerjaan lanjutan
 

@@ -14,7 +14,9 @@
 #include "arcade/lbnet.h"
 #include "net.h"
 
-#define PROBE_SECONDS 25
+#define PROBE_SECONDS                                                                                        \
+    25 /* how long to keep trying; ARCADE_PROBE_SECONDS shortens it (the TLS test, which expects failures)   \
+        */
 
 /* A short pause between updates without any OS call: spins until the processor clock has moved on. */
 static void pause_ms(int ms) {
@@ -41,10 +43,14 @@ int main(int argc, char **argv) {
     lbn_init(&c, &transport);
     lbn_enable(&c, true);
 
+    long long limit = PROBE_SECONDS;
+    const char *env = getenv("ARCADE_PROBE_SECONDS");
+    if (env != NULL && atoi(env) > 0)
+        limit = atoi(env);
     long long start = (long long)time(NULL);
     lbn_queue_score(&c, table, argv[3], atoi(argv[4]), start, start);
     lbn_want_table(&c, table, start);
-    for (long long now = start; now - start < PROBE_SECONDS; now = (long long)time(NULL)) {
+    for (long long now = start; now - start < limit; now = (long long)time(NULL)) {
         lbn_update(&c, now);
         if (c.job == LBN_JOB_NONE && c.token[0] != '\0' && c.outbox.count == 0 && c.wanted[0] == '\0' &&
             lbn_table(&c, table) != NULL)

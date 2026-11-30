@@ -40,15 +40,13 @@ option(ARCADE_ONLINE_BUNDLE_CURL "Online leaderboard: build libcurl from source 
 set(ARCADE_ONLINE_URL "https://arcade-leaderboard.zaxx-q.workers.dev" CACHE STRING
     "Server of the online leaderboard (https://host; the ARCADE_ONLINE_URL environment variable overrides it)")
 
-# Online on Android (not built yet: the preset passes -DARCADE_ONLINE=OFF, so the hub shows no Online tab).
-# What it takes, in short (docs/ANDROID.md has the findings and the steps): libcurl built for the NDK, and for that
-# a TLS library for arm64 as well (the NDK ships none). Recommended: mbedTLS built from source by ArcadeCurl.cmake
-# (a prototype on x86 passed test_online); the trusted certificates compiled into the app and given to curl with
-# CURLOPT_CAINFO_BLOB (the system's folder of hashed files may not be readable by an app); and
-# <uses-permission android:name="android.permission.INTERNET"/> in the manifest.
+# Online on Android: the NDK has no libcurl and no TLS library, so libcurl is always the bundled one there, with
+# mbedTLS built from source (cmake/ArcadeCurl.cmake). The phone's own certificate folder is not readable by an
+# app, so the trusted certificates ship inside the program (assets/certs/cacert.pem) and net_curl.c hands them to
+# libcurl (ARCADE_CURL_EMBEDDED_CA). The manifest asks for android.permission.INTERNET, the only permission.
+# docs/ANDROID.md has the details.
 if(ANDROID AND NOT ARCADE_ONLINE STREQUAL "OFF")
-  message(WARNING "Android: the Online leaderboard is not supported yet, building without it (see app/CMakeLists.txt)")
-  set(ARCADE_ONLINE "OFF")
+  set(ARCADE_ONLINE_BUNDLE_CURL ON)
 endif()
 
 set(ARCADE_CURL_DEFS "") # compile definitions of every target that builds net_curl.c (empty = no libcurl)
@@ -56,9 +54,13 @@ set(ARCADE_CURL_DESC "")
 if(NOT ARCADE_ONLINE STREQUAL "OFF")
   if(ARCADE_ONLINE_BUNDLE_CURL)
     include(ArcadeCurl) # stops with an error when it cannot: a release must never silently lose the Online tab
-    set(ARCADE_CURL_DESC "libcurl ${ARCADE_CURL_VERSION}, built in (static)")
+    set(ARCADE_CURL_DESC "libcurl ${ARCADE_CURL_VERSION}, built in (static, TLS: ${ARCADE_CURL_TLS_USED})")
     set(ARCADE_CURL_DEFS ARCADE_HAVE_CURL=1)
-    if(NOT WIN32) # no certificate store of its own there: net_curl.c looks for the system's when it runs
+    if(ARCADE_CURL_TLS_USED STREQUAL "mbedtls")
+      # no certificate store of its own, and none to count on (Android): the list ships inside the program
+      list(APPEND ARCADE_CURL_DEFS ARCADE_CURL_EMBEDDED_CA=1)
+    elseif(NOT ARCADE_CURL_TLS_USED STREQUAL "schannel")
+      # no certificate store of its own there: net_curl.c looks for the system's file when it runs
       list(APPEND ARCADE_CURL_DEFS ARCADE_CURL_NEEDS_CA_BUNDLE=1)
     endif()
   else()
@@ -79,18 +81,20 @@ if(ARCADE_CURL_DEFS)
   target_link_libraries(arCade PRIVATE CURL::libcurl)
   target_compile_definitions(arCade PRIVATE ${ARCADE_CURL_DEFS})
   message(STATUS "Online leaderboard: ${ARCADE_CURL_DESC}, server ${ARCADE_ONLINE_URL}")
-  # Developer tool: runs the real client code against a real server (not part of ctest: it needs a network).
-  add_executable(arcade_online_probe online_probe.c net_curl.c)
-  target_link_libraries(arcade_online_probe PRIVATE arcade_core CURL::libcurl)
-  target_compile_definitions(arcade_online_probe PRIVATE ${ARCADE_CURL_DEFS})
-  arcade_apply_warnings(arcade_online_probe)
-  # The player's side of it (opt-in, what is remembered and forgotten), tested without a network.
-  add_executable(test_online ../tests/test_online.c online.c net_curl.c)
-  target_include_directories(test_online PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/tests)
-  target_compile_definitions(test_online PRIVATE ${ARCADE_CURL_DEFS} ARCADE_ONLINE_DEFAULT_URL="http://127.0.0.1:9")
-  target_link_libraries(test_online PRIVATE arcade_core CURL::libcurl)
-  arcade_apply_warnings(test_online)
-  add_test(NAME app.online COMMAND test_online)
+  if(NOT ANDROID) # programs that run on this computer: not for a phone's build
+    # Developer tool: runs the real client code against a real server (not part of ctest: it needs a network).
+    add_executable(arcade_online_probe online_probe.c net_curl.c)
+    target_link_libraries(arcade_online_probe PRIVATE arcade_core CURL::libcurl)
+    target_compile_definitions(arcade_online_probe PRIVATE ${ARCADE_CURL_DEFS})
+    arcade_apply_warnings(arcade_online_probe)
+    # The player's side of it (opt-in, what is remembered and forgotten), tested without a network.
+    add_executable(test_online ../tests/test_online.c online.c net_curl.c)
+    target_include_directories(test_online PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(test_online PRIVATE ${ARCADE_CURL_DEFS} ARCADE_ONLINE_DEFAULT_URL="http://127.0.0.1:9")
+    target_link_libraries(test_online PRIVATE arcade_core CURL::libcurl)
+    arcade_apply_warnings(test_online)
+    add_test(NAME app.online COMMAND test_online)
+  endif()
 elseif(ARCADE_ONLINE STREQUAL "OFF")
   message(STATUS "Online leaderboard: off (ARCADE_ONLINE=OFF)")
 else()

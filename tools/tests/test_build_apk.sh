@@ -230,8 +230,9 @@ if not m or not c or m.group(1) != c.group(1):
     problems.append("lib_name in the manifest (%s) is not the OUTPUT_NAME in app/CMakeLists.txt (%s)" % (m and m.group(1), c and c.group(1)))
 if 'android:hasCode="false"' not in manifest:
     problems.append("the manifest must say hasCode=false (there is no Java code)")
-if "uses-permission" in re.sub(r"<!--.*?-->", "", manifest, flags=re.S):
-    problems.append("the manifest asks for a permission: the Online leaderboard is off, nothing needs one yet")
+permissions = re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', re.sub(r"<!--.*?-->", "", manifest, flags=re.S))
+if permissions != ["android.permission.INTERNET"]:
+    problems.append("the manifest must ask for android.permission.INTERNET (the Online leaderboard) and nothing else, found: %s" % permissions)
 
 # the icon layers: PNG, 432 x 432 (108 dp at xxxhdpi)
 for name in ("ic_launcher_background", "ic_launcher_foreground"):

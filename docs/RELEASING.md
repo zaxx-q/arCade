@@ -31,6 +31,7 @@
 Setiap rilis membawa tab Online. Supaya game tetap jalan di komputer yang hanya punya library desktop, libcurl **tidak diambil dari sistem**: ia dibangun dari source dan ditautkan statis (`cmake/ArcadeCurl.cmake`, dipakai lewat `-DARCADE_ONLINE=ON -DARCADE_ONLINE_BUNDLE_CURL=ON` di `release.yml`).
 - **Windows:** TLS lewat Schannel (bagian dari Windows, sertifikat dari penyimpanan sertifikat Windows). Tidak ada OpenSSL dan tidak ada DLL tambahan; janji "tanpa DLL tambahan" tetap berlaku.
 - **Linux:** OpenSSL ditautkan statis (runner perlu `libssl-dev`, yang menyertakan `libssl.a` dan `libcrypto.a`). Lokasi file sertifikat CA berbeda di tiap distro, jadi `app/net_curl.c` mencarinya saat game berjalan: `$SSL_CERT_FILE`, lalu lokasi umum Debian/Ubuntu, Fedora/RHEL, openSUSE, Alpine, dan FreeBSD. Kalau tidak ada, tab Online tampil offline: skor **tidak pernah** dikirim tanpa memeriksa sertifikat server.
+- **Android:** TLS lewat mbedTLS yang dibangun dari source (`ARCADE_CURL_TLS=AUTO` memilihnya di Android) dan ditautkan statis; sertifikat tepercaya ikut di dalam program (`assets/certs/cacert.pem`), karena sebuah aplikasi tidak bisa mengandalkan folder sertifikat HP. Manifest meminta INTERNET dan hanya itu; `tools/verify_apk.sh` memeriksanya.
 - `ON` berarti dependensi yang hilang **menggagalkan build**, bukan rilis diam-diam tanpa tab Online. Setelah build, job rilis memeriksa bahwa binary berisi kode online dan tidak bergantung pada libcurl/OpenSSL (Linux: `ldd`) atau DLL yang bukan milik Windows (Windows: `lib*.dll`, `zlib*.dll`).
 - PR juga memeriksanya: job `linux` membangun konfigurasi yang sama (`build/bundled`, tanpa membangun raylib) dan `windows-mingw` memakainya untuk build penuh. `windows-msvc` memakai `-DARCADE_ONLINE=OFF`.
 - **Dry-run:** perubahan pada langkah build rilis harus dicoba dengan `dry_run = true` sebelum merge.
@@ -40,10 +41,17 @@ Setiap rilis membawa tab Online. Supaya game tetap jalan di komputer yang hanya 
 2. Ganti teks lisensi curl di `THIRD_PARTY_NOTICES.md` dengan isi `COPYING` dari tarball itu, disalin persis.
 3. Jalankan Release dengan `dry_run = true`.
 
+### Menaikkan versi mbedTLS (Android)
+1. Ubah `ARCADE_MBEDTLS_VERSION` dan `ARCADE_MBEDTLS_SHA256` **bersamaan** di `cmake/ArcadeCurl.cmake` (hash dari `sha256sum` file `.tar.bz2` di https://github.com/Mbed-TLS/mbedtls/releases; tetap di jalur 3.6 LTS sampai ada alasan pindah) dan perbarui versinya di `THIRD_PARTY_NOTICES.md`.
+2. Jalankan `bash tools/tests/test_online_tls.sh` (membangun curl + mbedTLS di Linux dan mencobanya terhadap server lokal), lalu Android dan Release `dry_run = true`.
+
+### Memperbarui daftar sertifikat tepercaya (Android)
+Daftar akar Mozilla di `assets/certs/cacert.pem` menua: sertifikat baru muncul dan CA yang dicabut kepercayaannya dihapus. Jalankan `bash tools/update_ca_bundle.sh <tag NSS terbaru>` (tag di https://github.com/nss-dev/nss/tags; skrip membuat berkas yang sama persis dari masukan yang sama), periksa perubahan berkas itu, dan tulis tag barunya di `THIRD_PARTY_NOTICES.md`. Lakukan ini sesekali (misalnya tiap rilis minor) dan segera bila ada CA besar yang dicabut. Aplikasi yang daftarnya terlalu tua akan menolak server yang memakai CA baru, sehingga tab Online tampil offline.
+
 ## Menaikkan job yang tidak memblokir
 `windows-msvc` dan `smoke` memakai `continue-on-error: true`. Setelah keduanya hijau beberapa kali berturut-turut, hapus baris itu di `.github/workflows/checks.yml` supaya mereka ikut memblokir.
 
-Job Android punya dua tempat yang sama: di `ci.yml` job `android` belum masuk `needs` milik `ci-ok` (tambahkan setelah hijau), dan di `release.yml` job `publish` punya `if:` yang membiarkan rilis jalan tanpa APK (hapus `if:` itu supaya Android wajib). Lakukan keduanya hanya setelah satu run Android hijau **dan** rilis `dry_run` dengan kunci rilis berhasil.
+Job Android punya dua tempat yang sama: di `ci.yml` job `android` belum masuk `needs` milik `ci-ok` (tambahkan setelah hijau; begitu juga `gles3` dan `online-tls`, pemeriksaan GPU ES 3.0 dan TLS Android yang berjalan di Linux), dan di `release.yml` job `publish` punya `if:` yang membiarkan rilis jalan tanpa APK (hapus `if:` itu supaya Android wajib). Lakukan keduanya hanya setelah satu run Android hijau **dan** rilis `dry_run` dengan kunci rilis berhasil.
 
 ## Portabilitas rilis Linux
 Build Linux berjalan di runner Ubuntu tertua yang masih disediakan (`ubuntu-22.04` di `release.yml`) supaya binary-nya cukup butuh glibc yang lebih lama. Saat GitHub menghentikan image itu, pindah ke yang tertua berikutnya.

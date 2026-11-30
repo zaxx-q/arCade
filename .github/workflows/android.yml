@@ -105,7 +105,7 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          # the Online leaderboard is off in the Android build (docs/ANDROID.md): the preset says so
+          # the Online leaderboard is on in the Android build: libcurl + mbedTLS from source, certificates compiled in (docs/ANDROID.md); the preset says so
           cmake --preset android-arm64 -DARCADE_VERSION="$VERSION"
           cmake --build --preset android-arm64
           ls -l build/android-arm64/lib/libarcade.so

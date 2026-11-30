@@ -64,6 +64,14 @@ in this Software without prior written authorization of the copyright holder.
 
 libcurl uses OpenSSL for TLS on Linux, and the Linux release links it statically (OpenSSL 3.x, from `libssl-dev` on the release runner). Windows builds use Schannel, the TLS of Windows, and contain no OpenSSL. Copyright (c) The OpenSSL Project Authors. Apache License 2.0, full text at https://www.apache.org/licenses/LICENSE-2.0. https://www.openssl.org / https://github.com/openssl/openssl
 
+## Mbed TLS (Android builds only)
+
+libcurl uses Mbed TLS for TLS on Android (the NDK ships no TLS library, and the phone's own certificate store is not readable by an app); the Android build compiles it from source (pinned by SHA-256 in `cmake/ArcadeCurl.cmake`, currently 3.6.8, the long-term-support line) and links it statically. Copyright The Mbed TLS Contributors. Mbed TLS is dual-licensed under the Apache License 2.0 or the GNU GPL 2.0 or later; arCade uses it under the Apache License 2.0, full text at https://www.apache.org/licenses/LICENSE-2.0. https://www.trustedfirmware.org/projects/mbed-tls/ / https://github.com/Mbed-TLS/mbedtls
+
+## Mozilla's list of trusted root certificates: `assets/certs/cacert.pem` (compiled into every build, used by Android builds only)
+
+The online leaderboard checks that it is talking to the real server. A phone gives an app no certificate store it can read, so the list of root certificates that Mozilla trusts for HTTPS ships inside the program and `app/net_curl.c` hands it to libcurl. The data is the `certdata.txt` of the Mozilla NSS release `NSS_3_134_RTM` (https://github.com/nss-dev/nss, 2026-11-18), converted to PEM by curl's `mk-ca-bundle.pl` with `tools/update_ca_bundle.sh` (113 certificates; the same inputs give the same file). The certificate data is available under the Mozilla Public License 2.0, full text at https://www.mozilla.org/MPL/2.0/; the file is its own source form (plain text), and the script above reproduces it from the upstream sources. Desktop builds contain the file too (it is an ordinary asset) but do not use it: they use the operating system's certificates.
+
 ## Android NDK: `android_native_app_glue` (Android builds only)
 
 raylib's Android platform compiles `android_native_app_glue.c` from the Android NDK into the program: the code that lets a native library act as an Android activity (`NativeActivity`). Copyright (C) 2010 The Android Open Source Project. Apache License 2.0, full text at https://www.apache.org/licenses/LICENSE-2.0. https://developer.android.com/ndk

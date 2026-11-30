@@ -72,6 +72,7 @@ sdkVersion:'26'
 targetSdkVersion:'35'
 uses-feature: name='android.hardware.touchscreen'
 uses-gl-es: '0x30000'
+uses-permission: name='android.permission.INTERNET'
 application-label:'arCade'
 launchable-activity: name='android.app.NativeActivity'  label='' icon=''
 native-code: 'arm64-v8a'
@@ -160,8 +161,10 @@ sed -i "s/uses-gl-es: '0x30000'/uses-gl-es: '0x20000'/" "$TMP/badging"
 case_fails "OpenGL ES 2 only" "FAIL: OpenGL ES 3.0"
 sed -i "s/native-code: 'arm64-v8a'/native-code: 'arm64-v8a' 'x86_64'/" "$TMP/badging"
 case_fails "second ABI" "FAIL: native code for arm64-v8a only"
-echo "uses-permission: name='android.permission.INTERNET'" >>"$TMP/badging"
-case_fails "a permission" "FAIL: the app asks for a permission"
+echo "uses-permission: name='android.permission.CAMERA'" >>"$TMP/badging"
+case_fails "a permission besides INTERNET" "FAIL: the app asks for a permission other than INTERNET"
+sed -i "/^uses-permission/d" "$TMP/badging"
+case_fails "no INTERNET permission" "FAIL: the app has no INTERNET permission"
 echo "application-debuggable" >>"$TMP/badging"
 case_fails "debuggable" "FAIL: the app is debuggable"
 sed -i "s/(APK Signature Scheme v2): true/(APK Signature Scheme v2): false/" "$TMP/sig"
@@ -183,10 +186,10 @@ case_fails "a library Android does not have" "FAIL: needs libraries that are not
 case_fails "the tool could not read the library" "FAIL: the library lists no needed libraries"
 
 # ---- more than one problem: all are reported ---------------------------------------------------------------
-echo "uses-permission: name='android.permission.INTERNET'" >>"$TMP/badging"
+echo "uses-permission: name='android.permission.CAMERA'" >>"$TMP/badging"
 sed -i 's/0x4000$/0x1000/' "$TMP/loads"
 out="$(run)"
-expect_has "all problems reported (permission)" "FAIL: the app asks for a permission" "$out"
+expect_has "all problems reported (permission)" "FAIL: the app asks for a permission other than INTERNET" "$out"
 expect_has "all problems reported (alignment)" "FAIL: LOAD segment alignment" "$out"
 expect_has "problems counted" "2 problem(s)" "$out"
 

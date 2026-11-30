@@ -46,7 +46,7 @@ jobs:
             if ! printf '%s\n' "$files" | grep -Eqv '^(docs/|LICENSE|THIRD_PARTY|\.vscode/|\.editorconfig$|.*\.md$)'; then code=false; fi
             if printf '%s' "$LABELS" | grep -q 'full-ci'; then full=true; fi
             # the Android build compiles all the C code, so it runs when any of it (or its packaging) changes
-            if printf '%s\n' "$files" | grep -Eq '^(android/|app/|core/|cmake/|games/|deferred/|assets/|CMakeLists\.txt|CMakePresets\.json|tools/(build_apk|verify_apk|android_sdk|check_es3)\.sh|\.github/workflows/android\.yml)'; then android=true; fi
+            if printf '%s\n' "$files" | grep -Eq '^(android/|app/|core/|cmake/|games/|deferred/|assets/|CMakeLists\.txt|CMakePresets\.json|tools/(build_apk|verify_apk|android_sdk|check_es3|update_ca_bundle)\.sh|tools/tests/test_online_tls\.sh|\.github/workflows/android\.yml)'; then android=true; fi
           else
             full="$FULL_INPUT"
           fi
@@ -101,6 +101,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri xvfb
       - name: Synthwave City on OpenGL ES 3.0
         run: bash tools/check_es3.sh
+
+  # Also not required yet. The Android build talks HTTPS through libcurl + mbedTLS and the certificates compiled
+  # into the program. This builds that same stack on Linux and tries it against a throw-away HTTPS server on
+  # localhost: a trusted certificate is accepted, an unknown CA and a wrong name are refused and nothing is sent
+  # (tools/tests/test_online_tls.sh). It runs when the Android job does.
+  online-tls:
+    name: online-tls
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Online leaderboard TLS (mbedTLS), local server
+        run: bash tools/tests/test_online_tls.sh
 
   ci-ok:
     name: CI OK
