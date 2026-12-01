@@ -647,6 +647,93 @@ static int run_touch_check(int *ran) {
     return failed == 0 ? 0 : 1;
 }
 
+/* ---- tilt ---------------------------------------------------------------------------------------------
+ * The maths of the tilt is unit-tested (tests/test_accel.c) and Post It's use of it too. This checks the
+ * layer between them and the games (arcade_tilt_*), with the made-up phone that rocks (ARCADE_ACCEL_SIM)
+ * standing in for the sensor, and then plays Post It steered by it. */
+
+static int run_tilt_check(const GameDef *post_it, const GameContext *base, const char *out_dir, int *ran) {
+    g_check_n = 0;
+    GameContext ctx = *base;
+    ctx.max_frames = 0;
+    float x = 0.0f, y = 0.0f;
+
+    arcade_tilt_test_sim(false);
+    expect("no sensor, no tilt", !arcade_tilt_use(true) && !arcade_tilt(&x, &y));
+
+    arcade_tilt_test_sim(true);
+    arcade_loop_begin(&ctx);
+    expect("a loop starts without the tilt", !arcade_tilt(&x, &y));
+    expect("the made-up phone is there to ask for", arcade_tilt_use(true));
+    expect("nothing is read before the first frame", !arcade_tilt(&x, &y));
+    arcade_frame_begin();
+    arcade_frame_end();
+    expect("the first reading arrives with the first frame", arcade_tilt(&x, &y));
+    expect("level while the hand settles", x == 0.0f && y == 0.0f);
+    float max_x = 0.0f, min_x = 0.0f, max_y = 0.0f, min_y = 0.0f;
+    float early_x = 0.0f, early_y = 0.0f;
+    bool in_range = true;
+    for (int i = 0; i < 60 * 14; i++) { /* a bit more than one swing of the slower rocking */
+        arcade_frame_begin();
+        arcade_frame_end();
+        if (!arcade_tilt(&x, &y)) {
+            in_range = false;
+            break;
+        }
+        in_range = in_range && x >= -1.0f && x <= 1.0f && y >= -1.0f && y <= 1.0f;
+        if (i == 88) { /* 1.5 s in: a second after the pose was locked, the phone rolled to its right and its
+                          top edge rose */
+            early_x = x;
+            early_y = y;
+        }
+        max_x = x > max_x ? x : max_x;
+        min_x = x < min_x ? x : min_x;
+        max_y = y > max_y ? y : max_y;
+        min_y = y < min_y ? y : min_y;
+    }
+    expect("the tilt stays within -1..1", in_range);
+    expect("the right and the left edge both get to be the low one", max_x > 0.3f && min_x < -0.3f);
+    expect("so do the top and the bottom edge", max_y > 0.2f && min_y < -0.2f);
+    expect("the right edge low is x > 0, the top edge high is y < 0", early_x > 0.3f && early_y < -0.2f);
+    arcade_tilt_recentre();
+    arcade_frame_begin();
+    arcade_frame_end();
+    expect("recentring makes it level again", arcade_tilt(&x, &y) && x == 0.0f && y == 0.0f);
+    arcade_loop_begin(&ctx);
+    expect("the next loop starts without the tilt", !arcade_tilt(&x, &y));
+    expect("... and can ask for it again, with nothing read yet",
+           arcade_tilt_use(true) && !arcade_tilt(&x, &y));
+    expect("letting it go", !arcade_tilt_use(false) && !arcade_tilt(&x, &y));
+
+    /* Post It, steered by the made-up phone (the touch test mode makes arcade_poll read the real input, not
+     * the monkey: there is no finger, so nothing but the tilt moves the world) */
+    int failed = 0;
+    if (post_it != NULL) {
+        char shot[600];
+        snprintf(shot, sizeof(shot), "%s/post_it_tilt.png", out_dir);
+        ctx.max_frames = 600;
+        ctx.screenshot_path = shot;
+        arcade_touch_test_begin();
+        arcade_touch_test_fingers(NULL, 0);
+        GameResult r = post_it->play(&ctx);
+        arcade_touch_test_end();
+        expect("Post It plays on the tilt and draws", r.score >= 1 && arcade_screenshot_ok());
+        expect("the tilt is let go when the game ends", !arcade_tilt(&x, &y));
+    }
+    arcade_tilt_test_sim(false);
+    arcade_flush_input();
+
+    for (int i = 0; i < g_check_n; i++)
+        failed += g_check_ok[i] ? 0 : 1;
+    printf("SMOKE %-14s %d tilt checks, %d failed -> %s\n", "tilt", g_check_n, failed,
+           failed == 0 ? "OK" : "FAIL");
+    for (int i = 0; i < g_check_n; i++)
+        if (!g_check_ok[i])
+            printf("  FAILED: %s\n", g_check_name[i]);
+    (*ran)++;
+    return failed == 0 ? 0 : 1;
+}
+
 /* A game that draws a touch layout of its own (the sandbox's bar of buttons and picker) is played once more
  * with the touch screen on and no finger on it: the layout must draw and the frame must not be flat. The
  * layout's rules are unit-tested; this is the front-end that draws them. Returns 1 if it failed. */
@@ -716,6 +803,21 @@ int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_di
     if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0)
         failed += run_hub_previews(opt, app, data_dir, assets_dir, &ran) + run_vault_check(opt, &ran) +
                   run_city_check(opt, app, data_dir, assets_dir, &ran) + run_touch_check(&ran);
+    if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0 ||
+        strcmp(opt->smoke_target, "post_it") == 0) {
+        const GameDef *post_it = NULL;
+        for (int i = 0; i < all_count; i++)
+            if (strcmp(all[i]->id, "post_it") == 0)
+                post_it = all[i];
+        GameContext base;
+        memset(&base, 0, sizeof(base));
+        base.player = "SMOKE";
+        base.seed = opt->seed;
+        base.headless = true;
+        base.data_dir = data_dir;
+        base.assets_dir = assets_dir;
+        failed += run_tilt_check(post_it, &base, opt->out_dir, &ran);
+    }
     arcade_gfx_shutdown();
     if (ran == 0) {
         fprintf(stderr, "smoke: no registered game matches '%s' (try --list)\n", opt->smoke_target);

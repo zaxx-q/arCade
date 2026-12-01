@@ -63,6 +63,16 @@ void swc_quality_mirror_size(const SwcQuality *q, int w, int h, int *mw, int *mh
  * be undone is remembered, and the next attempt waits longer. */
 
 #define SWC_ADAPTIVE_START_GRACE 3.0 /* seconds after the start whose frame times are ignored */
+/* "Urgent" (the start-up check is open: a phone that may be too slow for the GPU renderer): the scale gets
+ * to its floor quickly, so the check can reach its verdict in seconds, not in a quarter of a minute. */
+#define SWC_ADAPTIVE_URGENT_GRACE 2.0
+#define SWC_ADAPTIVE_URGENT_OVER 0.4     /* seconds over the target before a step down (1.0 normally) */
+#define SWC_ADAPTIVE_URGENT_COOLDOWN 0.4 /* seconds between steps (1.2 normally) */
+/* One frame never counts for more than this many seconds, so a hitch (or the app in the background) does not
+ * eat the grace or force a step by itself. Urgent mode lets a frame count for longer: a crawling phone's
+ * frames are all that long, and its timers must run in real time. */
+#define SWC_ADAPTIVE_DT_CAP 0.1
+#define SWC_ADAPTIVE_URGENT_DT_CAP 0.25
 
 typedef struct SwcAdaptiveScale {
     double scale;
@@ -70,12 +80,15 @@ typedef struct SwcAdaptiveScale {
     double target_ms; /* frame time to hold */
     double step;
     double ema, over, calm, cooldown, since_step_up, retry_after, age;
+    bool urgent; /* see SWC_ADAPTIVE_URGENT_* */
 } SwcAdaptiveScale;
 
 void swc_adaptive_init(SwcAdaptiveScale *a, double min, double max);
 /* A new tier's bounds: it starts at its own best scale (the one the web version starts at; the adaptive loop
  * steps down when frames run long) and the timers start again (the grace is not repeated). */
 void swc_adaptive_set_range(SwcAdaptiveScale *a, double min, double max);
+/* Urgent mode on or off (the timers in effect change from the next update; nothing else does). */
+void swc_adaptive_set_urgent(SwcAdaptiveScale *a, bool urgent);
 /* frame_ms: time the last frame took. dt: seconds since the last call. True when the scale changed. */
 bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt);
 
@@ -86,12 +99,17 @@ bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt);
  * after that, and never at all once the player has chosen a renderer or a tier themselves (swc_watch_close):
  * the player's choice is not undone. */
 
-#define SWC_WATCH_GRACE 4.0   /* seconds at the start that say nothing: shaders compile, the atlas builds */
-#define SWC_WATCH_WINDOW 45.0 /* the check is over this many seconds after the start, whatever happened */
+#define SWC_WATCH_GRACE 2.5   /* seconds at the start that say nothing: shaders compile, the atlas builds */
+#define SWC_WATCH_WINDOW 60.0 /* the check is over this many seconds after the start, whatever happened */
 #define SWC_WATCH_BAD_MS 40.0 /* a smoothed frame time above this (under 25 frames a second) is bad... */
-#define SWC_WATCH_HOLD 3.0    /* ...and must stay bad this long, with the render scale at its floor */
-#define SWC_WATCH_STALL_MS                                                                                   \
-    500.0 /* a frame this long is a pause (the app was in the background), not slowness */
+#define SWC_WATCH_HOLD 2.0    /* ...and must stay bad this long, with the render scale at its floor */
+/* A crawl (under 10 frames a second) does not wait for the render scale to reach its floor: the player is
+ * already fighting the screen (typing a name in the hub, say), and every second counts. */
+#define SWC_WATCH_CRAWL_MS 100.0
+#define SWC_WATCH_CRAWL_HOLD 1.5
+/* A frame this long is a pause (the app was in the background), not slowness. It must be long: a GPU that
+ * crawls produces frames of half a second and more all the time, and those are exactly what to count. */
+#define SWC_WATCH_STALL_MS 2000.0
 
 typedef struct SwcStartupWatch {
     bool open;            /* still watching */

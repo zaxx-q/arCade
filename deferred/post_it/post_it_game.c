@@ -79,8 +79,8 @@ static void draw_world(const post_it_State *s, float t) {
     if (s->paused) {
         DrawRectangle(ARC_PF_X, ARC_PF_Y, ARC_PF_W, ARC_PF_H, Fade(BLACK, 0.55f));
         gfx_text_center("PAUSED", ARC_PF_X + s->w / 2, ARC_PF_Y + s->h / 2 - 40, 40, ARC_COL_YELLOW);
-        gfx_text_center("click or P to resume", ARC_PF_X + s->w / 2, ARC_PF_Y + s->h / 2 + 20, 18,
-                        ARC_COL_TEXT);
+        gfx_text_center(arcade_touch_ui() ? "tap or P to resume" : "click or P to resume",
+                        ARC_PF_X + s->w / 2, ARC_PF_Y + s->h / 2 + 20, 18, ARC_COL_TEXT);
     }
     if (s->over)
         gfx_text_center(s->capped ? "CLUSTER FULL!" : "VIRUS!", ARC_PF_X + s->w / 2, ARC_PF_Y + 24, 28,
@@ -99,14 +99,14 @@ static void draw_tilt_gauge(const post_it_State *s) {
     DrawCircleV((Vector2){c.x + gx, c.y + gy}, 6.0f, ARC_COL_YELLOW);
 }
 
-static void draw_right_gutter(const post_it_State *s) {
+static void draw_right_gutter(const post_it_State *s, bool tilting) {
     char buf[64];
     gfx_text("CLUSTER SIZE", 920, 64, 22, ARC_COL_CYAN);
     snprintf(buf, sizeof(buf), "%d / %d", s->blockn, PI_MAX_BLOCKS);
     gfx_text(buf, 920, 100, 40, ARC_COL_YELLOW);
     snprintf(buf, sizeof(buf), "viruses near: %d", s->near_count);
     gfx_text(buf, 920, 170, 18, s->near_count > 0 ? ARC_COL_RED : ARC_COL_DIM);
-    gfx_text("TILT (pointer offset)", 920, 230, 18, ARC_COL_DIM);
+    gfx_text(tilting ? "TILT (your phone)" : "TILT (pointer offset)", 920, 230, 18, ARC_COL_DIM);
     draw_tilt_gauge(s);
 }
 
@@ -126,16 +126,39 @@ static GameResult play(const GameContext *ctx) {
     float alarm_cd = 0.0f;
     bool lose_played = false;
 
+    /* A phone with an accelerometer steers by being tilted: no stick, nothing but "back" and a P button
+     * on the glass, and a thumb that lands on the screen does not pause (P does; a tap resumes). */
+    arcade_loop_begin(ctx);
+    const bool tilting = arcade_tilt_use(true);
+    if (tilting) {
+        arcade_touch_scheme(TOUCH_SCHEME_POINTER);
+        arcade_touch_keys("P");
+    }
     static const char *const help[] = {
         "Move the mouse away from", "the centre to tilt the world", "(or use arrows / WASD).",      "",
         "Glue post-its to your",    "cluster: +1 each. Viruses",    "(red) end the game on touch.", "",
         "Click or P: pause."};
-    arcade_loop_begin(ctx);
+    static const char *const help_tilt[] = {
+        "Tilt your phone like a tray:", "the world rolls toward the", "low edge of the screen.",      "",
+        "Glue post-its to your",        "cluster: +1 each. Viruses",  "(red) end the game on touch.", "",
+        "P: pause. A tap resumes."};
     float t = 0.0f;
+    bool was_paused = false;
     while (arcade_loop_running()) {
         ArcadeInput in;
         arcade_poll(&in);
+        if (tilting) {
+            float tx = 0.0f, ty = 0.0f;
+            (void)arcade_tilt(&tx, &ty); /* level until the first reading: never the pointer's offset */
+            post_it_set_device_tilt(&s, true, tx, ty);
+            if (arcade_touch_ui() && !s.paused)
+                in.fire_pressed = false;
+        }
         post_it_step(&s, &in, ARC_DT);
+        if (tilting && was_paused && !s.paused)
+            arcade_tilt_recentre(); /* the phone may have been put down meanwhile: how it is held now is level
+                                     */
+        was_paused = s.paused;
         t += ARC_DT;
         if (s.grabs != grabs_seen && audio)
             PlaySound(notes[s.last_note]);
@@ -155,13 +178,18 @@ static GameResult play(const GameContext *ctx) {
         gfx_backdrop(t);
         draw_world(&s, t);
         draw_frame();
-        draw_help("HOW TO PLAY", help, (int)ARC_ARRAY_LEN(help));
-        draw_right_gutter(&s);
+        if (tilting)
+            draw_help("HOW TO PLAY", help_tilt, (int)ARC_ARRAY_LEN(help_tilt));
+        else
+            draw_help("HOW TO PLAY", help, (int)ARC_ARRAY_LEN(help));
+        draw_right_gutter(&s, tilting);
         gfx_hud("POST IT", post_it_score(&s), s.paused ? "paused" : "P: pause");
         arcade_frame_end();
         if (post_it_is_over(&s))
             break;
     }
+    if (tilting)
+        (void)arcade_tilt_use(false); /* the sensor off: it drains the battery */
     if (audio) {
         for (int i = 0; i < 8; i++)
             UnloadSound(notes[i]);
@@ -179,6 +207,6 @@ const GameDef game_post_it_def = {
     "post_it",                                         /* id                */
     "Post It",                                         /* title             */
     "Tilt the world, glue on post-its, dodge viruses", /* tagline           */
-    "mouse: tilt (pointer offset from centre)   arrows/WASD: tilt   click or P: pause",
+    "mouse: tilt (pointer offset from centre)   arrows/WASD: tilt   phone: tilt it   click or P: pause",
     100, /* menu order        */
     play};

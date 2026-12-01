@@ -128,6 +128,7 @@ void ResumeMusicStream(Music music);  // Resume playing paused music
 bool SaveFileText(const char *fileName, const char *text);  // Save text data to file (write), string must be '\0' terminated, returns true on success
 void SetConfigFlags(unsigned int flags);  // Set init configuration flags (view FLAGS)
 void SetExitKey(int key);  // Set a custom key to exit program (default is ESC)
+void SetMasterVolume(float volume);  // Set master volume (listener)
 void SetMouseOffset(int offsetX, int offsetY);  // Set mouse offset
 void SetMouseScale(float scaleX, float scaleY);  // Set mouse scaling
 void SetMusicVolume(Music music, float volume);  // Set volume for music (1.0 is max level)

@@ -14,6 +14,7 @@
 #include "app.h"
 #include "online.h"
 #include "arcade/gfx.h"
+#include "arcade/hubfly.h"
 #include "arcade/listdrag.h"
 #include "arcade/str.h"
 #include "arcade/version.h"
@@ -417,9 +418,8 @@ static int row_at(const AppState *app, int first, Vector2 m) {
 Screen screen_menu(AppState *app) {
     int first = first_for(app, 0);
     float t = 0.0f;
-    bool flying = false;     /* the menu is hidden and the player flies the city behind it */
-    bool click_held = false; /* the click that hid the menu is still down, and has not moved yet */
-    Vector2 click_at = {0.0f, 0.0f};
+    HubFly fly; /* the menu is hidden and the player flies the city behind it (core/src/hubfly.c) */
+    hubfly_init(&fly);
     ListDrag drag; /* the press on the list: a tap (opens on release) or a drag (scrolls) */
     list_drag_init(&drag);
     arcade_flush_input();
@@ -432,16 +432,19 @@ Screen screen_menu(AppState *app) {
         t += ARC_DT;
         bool esc = arcade_key_pressed(KEY_ESCAPE);
 
-        if (flying) {
+        if (fly.flying) {
             if (esc) {
                 if (backdrop_city_grabbed()) {
                     /* ESC frees the mouse first; the next ESC gives the menu back */
                     backdrop_city_mouse_free();
                 } else {
-                    flying = false;
+                    /* A phone's "back" is this ESC, and the finger that tapped it is still down: that press
+                     * must not hide the menu again (it did: the menu showed for one frame) */
+                    bool down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+                    hubfly_leave(&fly, down);
+                    drag.was_down = down; /* ... nor is it a press on the list */
                     backdrop_set_flying(false);
-                    arcade_touch_controls(
-                        false); /* the menu's own taps again (a phone's "back" is this ESC) */
+                    arcade_touch_controls(false); /* the menu's own taps again */
                 }
                 esc = false;
             } else {
@@ -452,17 +455,11 @@ Screen screen_menu(AppState *app) {
                 backdrop_touch_controls();   /* ... and the city's own buttons and gestures */
                 ArcadeInput in;
                 arcade_poll(&in);
-                if (click_held) {
-                    /* Holding the left button is a look-drag, and any flight control switches the drone off.
-                     * So the click that hid the menu must not count as one while it is only a click, or
-                     * every click would stop the tour. Once it is let go, or dragged away, it is the
-                     * player's. */
-                    float dx = in.aim_x - click_at.x, dy = in.aim_y - click_at.y;
-                    if (in.fire && dx * dx + dy * dy < CLICK_SLOP * CLICK_SLOP)
-                        in.fire = in.fire_pressed = false;
-                    else
-                        click_held = false;
-                }
+                /* Holding the left button is a look-drag, and any flight control switches the drone off. So
+                 * the click that hid the menu must not count as one while it is only a click, or every
+                 * click would stop the tour. Once it is let go, or dragged away, it is the player's. */
+                if (hubfly_flight_frame(&fly, in.fire, in.aim_x, in.aim_y, CLICK_SLOP))
+                    in.fire = in.fire_pressed = false;
                 backdrop_fly(&in);
                 arcade_frame_begin();
                 backdrop_draw(1.0f);
@@ -538,16 +535,16 @@ Screen screen_menu(AppState *app) {
         /* the backdrop: B or the small button swaps the city and the sand toy */
         bool city = backdrop_mode() == BACKDROP_CITY;
         bool over_switch = CheckCollisionPointRec(m, switch_rect());
-        if (arcade_key_pressed(KEY_B) || (over_switch && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+        bool key_b = arcade_key_pressed(KEY_B), key_m = arcade_key_pressed(KEY_M);
+        if (key_b || (over_switch && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
             backdrop_set_mode(city ? BACKDROP_SANDBOX : BACKDROP_CITY);
-        else if (city && arcade_key_pressed(KEY_M))
+        else if (city && key_m)
             backdrop_toggle_mute();
-        else if (city && !over_panel && !over_switch && !arcade_touch_zone_at(m.x, m.y) &&
-                 IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            flying = true; /* a click (or a tap) on the background: the menu hides (from the next frame) */
-            click_held = true;
-            click_at = m;
-        }
+        /* a click (or a tap) on the bare background: the menu hides (from the next frame) */
+        hubfly_menu_frame(&fly, IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsMouseButtonDown(MOUSE_BUTTON_LEFT),
+                          city && !key_b && !key_m && !over_panel && !over_switch &&
+                              !arcade_touch_zone_at(m.x, m.y),
+                          m.x, m.y);
 
         bool paint =
             !over_panel && !over_switch && !drag.active; /* a drag that began on the list is not sand */

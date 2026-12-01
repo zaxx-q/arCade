@@ -341,6 +341,8 @@ typedef struct HudInfo {
  * smallest, the run falls back to the CPU renderer, once; G brings the GPU back, and then nothing sends it
  * away again. */
 static void watch_frame(SwcStartupWatch *w, int *renderer, SwcTier tier, HudInfo *hud) {
+    /* While the check is open the render scale steps down in a hurry: the check needs it at its floor */
+    swc_gpu_set_urgent(w->open && *renderer == RENDERER_GPU);
     if (!w->open || *renderer != RENDERER_GPU)
         return;
     double seconds = (double)GetFrameTime();
@@ -423,7 +425,7 @@ static void draw_overlay(const synthwave_city_State *s, float t, const HudInfo *
         const char *line1;
         if (arcade_touch_ui()) { /* the web version's touch screen */
             line1 = s->touring ? "DRAG: look   PINCH: zoom   DOUBLE TAP: fly"
-                               : "DRAG: look   HOLD: fly   SECOND FINGER: boost   B: back to the tour";
+                               : "HOLD: fly   2ND FINGER: boost   DRAG (EITHER): look   B: back to the tour";
         } else if (s->touring) {
             line1 = h->grabbed
                         ? "DRAG: look   WHEEL: zoom   DOUBLE CLICK or WASD: fly   ESC: free the mouse   "

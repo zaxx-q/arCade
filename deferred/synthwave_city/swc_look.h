@@ -62,6 +62,21 @@ void swc_proj_matrix(double fov_deg, double aspect, double near_plane, double fa
 /* out = a * b for column-major 4x4 matrices (out may be a or b). */
 void swc_mat4_mul(const float a[16], const float b[16], float out[16]);
 
+/* ---- the CPU renderer's sky ----
+ * The CPU sky is drawn in bands of rows and skips the bands the ground ring already hides. A row of the
+ * picture is not at one elevation when the camera pitches, so "hidden" has to be judged by the row's highest
+ * point. */
+
+/* The highest elevation (radians above the horizon) along a row of the picture `up` pixels above the centre,
+ * seen by a camera pitched by `pitch` (up is positive) with `f` pixels of focal length, over a screen that
+ * reaches `half_w` pixels to each side of the centre column. Above the horizon the highest point is in the
+ * middle of the row; below it, at the far sides, where the ray is longer and so flatter. */
+float swc_sky_row_top_elevation(float pitch, float f, float up, float half_w);
+
+/* The elevation below which the far ground ring (3600 m, a flat disc under the camera) hides the sky for a
+ * camera `cam_y` metres up: the angle to the ring's edge, with a little margin. */
+float swc_sky_covered_elevation(float cam_y);
+
 /* The camera that sees what a flat mirror at height 0 shows to a camera at (0, eye_y, 0) with this yaw, pitch
  * and roll: it stands at (0, -eye_y, 0) and looks along the view direction turned over in y, with the
  * camera's up turned over too (the web version's reflection pass builds it that way). */

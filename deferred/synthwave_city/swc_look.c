@@ -213,3 +213,16 @@ void swc_mirror_sample_matrix(const float proj[16], const float mirror_view[16],
     swc_mat4_mul(proj, mirror_view, pv);
     swc_mat4_mul(bias, pv, out);
 }
+
+/* ---- the CPU renderer's sky ---- */
+
+float swc_sky_row_top_elevation(float pitch, float f, float up, float half_w) {
+    float n = up * cosf(pitch) + f * sinf(pitch);
+    float dx = n < 0.0f ? half_w : 0.0f;
+    return asinf(n / sqrtf(dx * dx + up * up + f * f));
+}
+
+float swc_sky_covered_elevation(float cam_y) {
+    return atanf(cam_y / 3400.0f) +
+           0.04f; /* the ring's outer radius is 3600 m; the margin hides its fog edge */
+}

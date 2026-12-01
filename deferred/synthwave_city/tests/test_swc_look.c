@@ -260,6 +260,61 @@ static void test_mirror_image_is_in_frame_where_the_ground_is(void) {
     CHECK(in_view > 100);
 }
 
+/* ---- the CPU sky's bands ---- */
+
+/* The elevation of the ray through a pixel, the long way: the ray's direction in the world. */
+static double ray_elevation(double pitch, double f, double up, double dx) {
+    double fwd_y = sin(pitch), up_y = cos(pitch); /* the camera's forward and up, in world y */
+    double y = f * fwd_y + up * up_y;
+    return asin(y / sqrt(dx * dx + up * up + f * f));
+}
+
+static void test_a_rows_top_elevation_is_the_highest_along_the_row(void) {
+    const double f = 623.0, half_w = 640.0;
+    for (double pitch = -1.2; pitch <= 1.2; pitch += 0.3)
+        for (double up = -520.0; up <= 520.0; up += 40.0) {
+            double best = -10.0;
+            for (double dx = -half_w; dx <= half_w; dx += 8.0) {
+                double e = ray_elevation(pitch, f, up, dx);
+                best = e > best ? e : best;
+            }
+            double got = (double)swc_sky_row_top_elevation((float)pitch, (float)f, (float)up, (float)half_w);
+            CHECK(fabs(got - best) < 1e-3);
+        }
+}
+
+static void test_level_camera_rows_follow_the_plain_angle(void) {
+    /* no pitch: the middle column is at atan(up / f) and nothing at the sides is higher above the horizon */
+    CHECK(fabs((double)swc_sky_row_top_elevation(0.0f, 600.0f, 300.0f, 640.0f) - atan(0.5)) < 1e-5);
+    /* below the horizon the sides are higher than the middle (the picture that showed the wedges) */
+    double middle = ray_elevation(0.0, 600.0, -300.0, 0.0);
+    double top = (double)swc_sky_row_top_elevation(0.0f, 600.0f, -300.0f, 640.0f);
+    CHECK(top > middle + 0.05);
+}
+
+static void test_the_ring_hides_only_what_is_covered_at_the_sides_too(void) {
+    /* A pitched camera 900 m up (the frame that showed black wedges): the bottom of the band is covered in
+     * the middle but not at the sides. */
+    const float f = 623.0f, half_w = 640.0f, pitch = -0.2f;
+    float covered = swc_sky_covered_elevation(900.0f);
+    CHECK(covered > 0.25f && covered < 0.35f);
+    int found = 0;
+    for (float up = -100.0f; up > -360.0f; up -= 4.0f) {
+        double middle = ray_elevation((double)pitch, (double)f, (double)up, 0.0);
+        float top = swc_sky_row_top_elevation(pitch, f, up, half_w);
+        if (middle < -(double)covered && top >= -covered)
+            found++; /* a row that a "middle only" test would skip, and the sides still need the sky */
+        CHECK(top >= (float)middle - 1e-6f);
+    }
+    CHECK(found > 5);
+}
+
+static void test_the_covered_elevation_follows_the_height(void) {
+    CHECK(swc_sky_covered_elevation(0.0f) > 0.0f); /* never below the margin */
+    CHECK(swc_sky_covered_elevation(100.0f) > swc_sky_covered_elevation(10.0f));
+    CHECK(fabsf(swc_sky_covered_elevation(3400.0f) - (0.7853982f + 0.04f)) < 1e-5f);
+}
+
 int main(void) {
     RUN(test_hex_converts_srgb_to_linear);
     RUN(test_moods_are_sound);
@@ -274,5 +329,9 @@ int main(void) {
     RUN(test_matrix_product_composes_in_column_major_order);
     RUN(test_mirror_view_sees_a_ground_point_where_its_reflected_ray_goes);
     RUN(test_mirror_image_is_in_frame_where_the_ground_is);
+    RUN(test_a_rows_top_elevation_is_the_highest_along_the_row);
+    RUN(test_level_camera_rows_follow_the_plain_angle);
+    RUN(test_the_ring_hides_only_what_is_covered_at_the_sides_too);
+    RUN(test_the_covered_elevation_follows_the_height);
     return TEST_SUMMARY();
 }

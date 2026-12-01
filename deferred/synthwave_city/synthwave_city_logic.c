@@ -257,9 +257,9 @@ void swc_set_pointer_lock(synthwave_city_State *s, bool locked) {
  *
  * The fingers map as on the web version's touch screen. On the tour: one finger drags to pan the view, two
  * pinch to zoom the lens, and two quick taps take over. In flight: a finger on the glass flies forward and
- * its drag looks around, and a second finger boosts. A finger's pointer is in design units, so its distances
- * (the tap's slop, the look's sensitivity) are those of the web version scaled by TOUCH_UNIT; a finger never
- * asks for the mouse grab. */
+ * its drag looks around, a second finger boosts, and either of the two can drag to look. A finger's pointer
+ * is in design units, so its distances (the tap's slop, the look's sensitivity) are those of the web version
+ * scaled by TOUCH_UNIT; a finger never asks for the mouse grab. */
 static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double dt, SwcRigInput *ri,
                          bool *takeover) {
     swc_rig_input_clear(ri);
@@ -294,6 +294,20 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
     if (look && s->prev_aim_valid) {
         dx = swc_clamp((double)(in->aim_x - s->prev_aim_x), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
         dy = swc_clamp((double)(in->aim_y - s->prev_aim_y), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
+        if (in->touches > 1) {
+            /* Two fingers in flight: the first flies and the second boosts, and either one can look. The one
+             * that moved more is the one that looks, so a pair dragged together does not look twice as
+             * fast, and one that rests does not hold the other back. (On the tour two fingers pinch, and
+             * nothing below uses this drag.) */
+            double dx2 =
+                swc_clamp((double)(in->aim2_x - s->prev_aim2_x), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
+            double dy2 =
+                swc_clamp((double)(in->aim2_y - s->prev_aim2_y), -MAX_DRAG_PIXELS * px, MAX_DRAG_PIXELS * px);
+            if (dx2 * dx2 + dy2 * dy2 > dx * dx + dy * dy) {
+                dx = dx2;
+                dy = dy2;
+            }
+        }
     }
     if (in->touches > 1)
         s->tap_valid = false; /* a second finger makes it a pinch, not a tap */
@@ -357,6 +371,8 @@ static void map_controls(synthwave_city_State *s, const ArcadeInput *in, double 
     s->prev_look = in->fire;
     s->prev_aim_x = in->aim_x;
     s->prev_aim_y = in->aim_y;
+    s->prev_aim2_x = in->aim2_x;
+    s->prev_aim2_y = in->aim2_y;
     s->prev_aim_valid = true;
     s->prev_touches = in->touches;
 

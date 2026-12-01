@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include "arcade/playfield.h"
 #include "arcade_test.h"
 #include "post_it_logic.h"
@@ -313,6 +315,76 @@ static void test_constant_tilt_player_ends_the_game(void) {
     }
 }
 
+static void test_a_phones_tilt_steers_the_world_like_the_pointer_does(void) {
+    post_it_State s;
+    parked(&s, 3u);
+    ArcadeInput in = pointer_at(s.w / 2.0f, s.h / 2.0f); /* the pointer rests at the centre: no tilt */
+    post_it_set_device_tilt(&s, true, 0.25f, -0.1f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.tilt_x, 0.25, 1e-6);
+    CHECK_NEAR(s.tilt_y, -0.1, 1e-6);
+    float ex, ey; /* the same tilt from the pointer: the same drift */
+    post_it_drift_from_tilt(0.25f, -0.1f, &ex, &ey);
+    CHECK_NEAR(s.spx, ex, 1e-6);
+    CHECK_NEAR(s.spy, ey, 1e-6);
+    CHECK(s.spx > 0.0f); /* the right edge is low: the world drifts right */
+    CHECK(s.spy > 0.0f); /* the top edge is not (y < 0): it drifts down the screen */
+    post_it_set_device_tilt(&s, true, 0.0f, 0.3f);
+    post_it_step(&s, &in, TICK);
+    CHECK(s.spy <
+          0.0f); /* the top edge is low: the world drifts up the screen, as the pointer above the centre */
+    CHECK_NEAR(s.spx, 0.0, 1e-6);
+}
+
+static void test_the_phones_tilt_is_clamped_and_full_speed_is_half_a_g(void) {
+    post_it_State s;
+    parked(&s, 3u);
+    ArcadeInput in = pointer_at(s.w / 2.0f, s.h / 2.0f);
+    post_it_set_device_tilt(&s, true, 5.0f, -5.0f);
+    CHECK(s.dev_x == 1.0f && s.dev_y == -1.0f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.spx, 4.0, 1e-6); /* 0.5 g and more: the original's full speed (4 px per tick) */
+    CHECK_NEAR(s.spy, 4.0, 1e-6);
+    post_it_set_device_tilt(&s, true, 0.5f, 0.0f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.spx, 4.0, 1e-6);
+    post_it_set_device_tilt(&s, true, 0.25f, 0.0f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.spx, 2.0, 1e-6);
+}
+
+static void test_without_a_valid_tilt_the_pointer_steers(void) {
+    post_it_State s;
+    parked(&s, 3u);
+    ArcadeInput in = pointer_at(s.w / 2.0f + 120.0f, s.h / 2.0f);
+    post_it_set_device_tilt(&s, false, 0.4f, 0.4f); /* no sensor: whatever it says is not used */
+    CHECK(!s.device_tilt && s.dev_x == 0.0f && s.dev_y == 0.0f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.tilt_x, 0.5, 1e-6);
+    CHECK_NEAR(s.tilt_y, 0.0, 1e-6);
+    post_it_set_device_tilt(&s, true, NAN, 0.0f); /* a broken reading is not a tilt */
+    CHECK(!s.device_tilt);
+    post_it_init_sized(&s, 3u, 480, 800);
+    post_it_set_device_tilt(&s, true, 0.4f, 0.4f);
+    post_it_init_sized(&s, 3u, 480, 800); /* a new game starts without it until the front-end says so */
+    CHECK(!s.device_tilt && s.dev_x == 0.0f && s.dev_y == 0.0f);
+}
+
+static void test_held_keys_still_win_over_the_phones_tilt(void) {
+    post_it_State s;
+    parked(&s, 3u);
+    ArcadeInput in = pointer_at(s.w / 2.0f, s.h / 2.0f);
+    in.move_x = -1.0f;
+    post_it_set_device_tilt(&s, true, 0.4f, 0.4f);
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.tilt_x, -0.5, 1e-6);
+    in.move_x = 0.0f;
+    in.move_y = 1.0f; /* Down: the world drifts toward the bottom, whatever the phone says */
+    post_it_step(&s, &in, TICK);
+    CHECK_NEAR(s.tilt_y, -0.5, 1e-6);
+    CHECK_NEAR(s.tilt_x, 0.0, 1e-6);
+}
+
 int main(void) {
     RUN(test_init_is_sane);
     RUN(test_viruses_start_at_least_144_px_from_the_head);
@@ -331,5 +403,9 @@ int main(void) {
     RUN(test_monkey_never_breaks_invariants);
     RUN(test_zero_tilt_freezes_the_world);
     RUN(test_constant_tilt_player_ends_the_game);
+    RUN(test_a_phones_tilt_steers_the_world_like_the_pointer_does);
+    RUN(test_the_phones_tilt_is_clamped_and_full_speed_is_half_a_g);
+    RUN(test_without_a_valid_tilt_the_pointer_steers);
+    RUN(test_held_keys_still_win_over_the_phones_tilt);
     return TEST_SUMMARY();
 }

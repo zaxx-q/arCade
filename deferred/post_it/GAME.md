@@ -1,6 +1,6 @@
 # Post It - design brief
 
-**Owner:** Leader  **Folder:** `deferred/post_it/`  **Created:** 2026-11-12  **Status:** v1 sudah jalan (miring dunia lewat mouse, gugusan post-it, virus, jeda)
+**Owner:** Leader  **Folder:** `deferred/post_it/`  **Created:** 2026-11-12  **Status:** v1 sudah jalan (miring dunia lewat mouse atau, di HP, lewat memiringkan HP; gugusan post-it, virus, jeda)
 
 ## Hook
 Sebuah post-it kuning diam di tengah layar. Delapan post-it berwarna dan enam belas virus hanyut mengelilinginya, dan kamu tidak menggerakkan apa pun secara langsung: kamu **memiringkan dunia**. Geser mouse menjauhi pusat, dan semuanya hanyut ke arah itu. Post-it yang menyentuh gugusanmu menempel (+1), virus yang menyentuhnya mengakhiri game.
@@ -23,11 +23,14 @@ Aturan ada di `post_it_logic.c` (tanpa raylib, bisa di-test di terminal). `post_
 ## Kontrol
 Mouse menjauhi pusat lapangan untuk memiringkan dunia (jarak 120 px sudah cukup untuk kecepatan penuh). Atau panah / WASD: tombol yang ditahan menggantikan mouse dan memberi kemiringan setengah. Klik atau P menjeda dan melanjutkan. Esc keluar.
 
+**Di HP (Android) dunia dimiringkan dengan memiringkan HP itu sendiri**, seperti nampan: semuanya menggelinding ke tepi layar yang lebih rendah. Tidak ada joystick; hanya tombol kembali dan tombol P di layar. Jempol yang menyentuh layar tidak menjeda (hanya tombol P yang menjeda; saat dijeda, ketukan di mana saja melanjutkan). Cara HP dipegang saat game mulai, atau saat jeda berakhir, adalah "rata": 0,5 detik pertama dunia diam sementara tangan menetap, lalu kemiringan diukur dari pose itu, jadi bermain sambil bersandar atau berbaring tidak masalah. Memutar layar 180 derajat memasang ulang pose rata. Mouse dan keyboard tetap berlaku di komputer; HP tanpa akselerometer memakai kontrol sentuh lama.
+
 ## Aturan dan skor
 Skor = jumlah blok di gugusan (`blockn`), termasuk post-it kuning. Game berakhir kalau virus menyentuh blok mana pun, atau gugusan mencapai 256 blok.
 
 Detail dari kode:
 - **Kemiringan:** `ax = (x_mouse - pusat_x) / 240`, `ay = (pusat_y - y_mouse) / 240`, masing-masing dijepit ke -1..1. Tombol yang ditahan mengabaikan mouse: `ax = 0,5 * move_x`, `ay = -0,5 * move_y` (`move_y` positif berarti Bawah di arCade).
+- **Kemiringan HP** (`post_it_set_device_tilt`, nilainya dari `arcade_tilt()`, lihat `core/include/arcade/accel.h`): selama `device_tilt` menyala dan tidak ada tombol yang ditahan, `tilt_x`, `tilt_y` adalah kemiringan HP, dijepit ke -1..1, dalam g: sinus sudut antara pose rata dan sekarang, jadi 0,5 (30 derajat) memberi kecepatan penuh seperti aslinya. `tilt_x` positif bila tepi **kanan** layar yang rendah, `tilt_y` positif bila tepi **atas** yang rendah; dunia hanyut ke tepi yang rendah, sama dengan mouse di sisi itu. Posisi mouse atau jari diabaikan sama sekali selama ini berlaku. Tombol yang ditahan (papan ketik) tetap menang, dan `valid = false` (tanpa sensor) mengembalikan mouse.
 - **Kecepatan dunia:** tiap sumbu dijepit ke plus minus 0,5 lalu dikali 8: maksimal 4 px per tick di tiap sumbu. Mouse di atas pusat membuat dunia hanyut ke atas (y mengecil). Contoh dari test: kemiringan `(0,3, -0,2)` menghasilkan kecepatan `(2,4, 1,6)`.
 - **Gerak satu benda** (`move_item`, per tick 50 Hz, dikali `k = dt * 50`): `x += spx * k + v * k * cos(sudut) * 0,5`, `y += spy * k + v * k * sin(sudut) * 0,5`, dengan `v` besar kecepatan dunia. Jadi benda yang menghadap ke kanan dan dunia yang hanyut ke kanan bergerak 1,5 kali lebih cepat dari dunia.
 - **Pembungkusan:** kalau `x > w + 16`, `x -= w + 31`; kalau `x < -16`, `x += w + 31` (begitu juga `y`). Tiap pembungkusan memilih `rot` baru acak. Jaraknya 31 px (bukan 32) disengaja: itu aslinya.
@@ -38,11 +41,11 @@ Detail dari kode:
 - `post_it_is_over` baru `true` 1 detik (`PI_OVER_DELAY`) setelah `over`, supaya pemain melihat virus yang membunuhnya.
 
 ## Cara kerja per frame
-1. `arcade_poll(&in)` mengisi `ArcadeInput`. Yang dipakai: `aim_x`/`aim_y` (posisi mouse), `move_x`/`move_y` (tombol ditahan), `fire_pressed` (klik), `typed` (tombol P).
+1. `arcade_poll(&in)` mengisi `ArcadeInput`. Yang dipakai: `aim_x`/`aim_y` (posisi mouse), `move_x`/`move_y` (tombol ditahan), `fire_pressed` (klik), `typed` (tombol P). Di HP dengan akselerometer, `play()` meminta `arcade_tilt_use(true)` (skema sentuh `POINTER` dan soft key P), memberi `post_it_set_device_tilt(&s, true, x, y)` kemiringan dari `arcade_tilt()` tiap frame ((0, 0) sampai pembacaan pertama tiba, tidak pernah posisi mouse), membuang `fire_pressed` selama tidak dijeda, dan memanggil `arcade_tilt_recentre()` saat jeda berakhir.
 2. `post_it_step(&s, &in, ARC_DT)`:
    1. Kalau `over` sudah `true`: `over_t += dt`, keluar.
    2. Klik atau P membalik `paused`; kalau `paused`, keluar.
-   3. `post_it_tilt_from_input` mengisi `tilt_x`, `tilt_y`; `post_it_drift_from_tilt` mengisi `spx`, `spy`.
+   3. `post_it_tilt_from_input` mengisi `tilt_x`, `tilt_y` (kemiringan HP bila `device_tilt` dan tidak ada tombol ditahan); `post_it_drift_from_tilt` mengisi `spx`, `spy`.
    4. Untuk tiap post-it bebas (8): `move_item`, lalu `test_green` (bisa menempel dan muncul lagi).
    5. Untuk tiap virus (16): `move_item`, lalu `test_red` (bisa membunuh dan mengatur `rnear`).
    6. `near_count` dihitung ulang. Kalau `blockn >= 256` dan belum `over`: `over` dan `capped`. Kalau `over`, `over_t = 0`.
@@ -55,7 +58,7 @@ Detail dari kode:
 | `post_it_logic.h` | Konstanta `PI_*`, struct `post_it_State`, fungsi publik dan helper murni | menambah field state atau mengubah ukuran |
 | `post_it_logic.c` | `move_item`, `test_green`, `grab_green`, `test_red`, `new_green`, `new_red`, helper kemiringan dan nada | mengubah aturan, gerak, atau spawn |
 | `post_it_game.c` | Loop raylib, warna post-it (`k_postit`), virus, jeda, bunyi, `game_post_it_def` | mengubah tampilan, warna, atau bunyi |
-| `tests/test_post_it.c` | 17 unit test (hanya logic) | menambah atau mengubah aturan |
+| `tests/test_post_it.c` | 21 unit test (hanya logic) | menambah atau mengubah aturan |
 | `CMakeLists.txt` | Mendaftarkan game ke build | menambah file `.c` atau test baru |
 | `core/include/arcade/playfield.h` | Lapangan potret 480 x 684 yang dipakai bersama | jarang |
 | `GAME.md` | Dokumen ini | aturan atau kode berubah |
@@ -70,6 +73,7 @@ Detail dari kode:
 | `head` | `Vec2` | pusat lapangan; tempat blok 0 (post-it kuning), yang tidak pernah bergerak |
 | `spx`, `spy` | `float` | kecepatan hanyut dunia (px per tick 50 Hz, maksimal 4 per sumbu) |
 | `tilt_x`, `tilt_y` | `float` | kemiringan terakhir (-1..1), untuk tampilan |
+| `device_tilt`, `dev_x`, `dev_y` | `bool`, `float`, `float` | kemiringan HP (`post_it_set_device_tilt`) dan apakah dipakai |
 | `blockn` | `int` | blok di gugusan termasuk kepala = skor |
 | `bx[]`, `by[]`, `brot[]`, `bcol[]` | `float`, `float`, `float`, `int` | posisi, sudut, dan warna tiap blok (256 elemen) |
 | `gx[]`, `gy[]`, `grot[]`, `gcol[]` | `float`, `float`, `float`, `int` | post-it bebas (8) |
@@ -86,6 +90,7 @@ Detail dari kode:
 | `post_it_init(s, seed)` / `_init_sized(s, seed, w, h)` | Mengosongkan state, menaruh kepala di tengah, memunculkan 8 post-it dan 16 virus | `play()`, test |
 | `post_it_step(s, in, dt)` | Satu langkah logic | `play()` tiap frame, test |
 | `post_it_is_over(s)` / `post_it_score(s)` | Status selesai (setelah jeda 1 detik) dan skor | `play()` |
+| `post_it_set_device_tilt(s, valid, x, y)` | Memberi kemiringan HP (dari `arcade_tilt`); `valid` false mengembalikan mouse | `play()`, test |
 | `post_it_tilt_from_input(in, w, h, &ax, &ay)` | Mouse atau tombol menjadi kemiringan -1..1 | `post_it_step`, test |
 | `post_it_drift_from_tilt(ax, ay, &spx, &spy)` | Kemiringan menjadi kecepatan dunia | `post_it_step`, test |
 | `post_it_scale_index(blockn)` | Nada 1..8 untuk ukuran gugusan | `grab_green`, test |
@@ -143,6 +148,7 @@ cmake --preset headless && cmake --build --preset headless && build/headless/bin
 | `test_same_seed_same_result` | Seed sama dan input sama menghasilkan hasil yang sama |
 | `test_monkey_never_breaks_invariants` | Input acak: indeks, jumlah blok, dan state selalu valid |
 | `test_zero_tilt_freezes_the_world` | Mouse di pusat: tidak ada benda yang bergerak dan game tidak berakhir |
+| `test_a_phones_tilt_steers_the_world_like_the_pointer_does`, `test_the_phones_tilt_is_clamped_and_full_speed_is_half_a_g`, `test_without_a_valid_tilt_the_pointer_steers`, `test_held_keys_still_win_over_the_phones_tilt` | kemiringan HP menggerakkan dunia seperti mouse (sama persis); dijepit ke -1..1 dan 0,5 sudah kecepatan penuh; tanpa kemiringan sah, atau nilai tak hingga, mouse yang berlaku; tombol (juga hanya `move_y`) mengalahkan HP |
 | `test_constant_tilt_player_ends_the_game` | Pemain yang memiringkan terus ke satu arah akhirnya berakhir (virus atau gugusan penuh) dengan skor minimal 1 |
 
 ## Jebakan dan hal yang perlu diingat

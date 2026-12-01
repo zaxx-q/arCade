@@ -540,8 +540,8 @@ static Rgb sky_colour(float elev, float az) {
 static void draw_sky(void) {
     const synthwave_city_State *s = F.s;
     const int bands = 40;
-    /* the far ground ring reaches 3600 m: from the camera's height it covers every angle below this */
-    float covered = atanf((float)F.camy / 3400.0f) + 0.04f;
+    /* the far ground ring covers every angle below this, seen from the camera's height */
+    float covered = swc_sky_covered_elevation((float)F.camy);
     float yaw = (float)s->cam.yaw, pitch = (float)s->cam.pitch;
     float f = F.focal, cx = (float)F.w * 0.5f, cy = (float)F.h * 0.5f;
     /* The sky is drawn as if the camera did not lean, and the whole picture then turned by the roll about its
@@ -566,7 +566,11 @@ static void draw_sky(void) {
         float y0 = (cy - half_h) + 2.0f * half_h * (float)b / (float)bands;
         float y1 = (cy - half_h) + 2.0f * half_h * (float)(b + 1) / (float)bands;
         float e0 = pitch + atanf((cy - y0) / f), e1 = pitch + atanf((cy - y1) / f);
-        if (e1 < -covered) /* the ground ring hides everything this far below the horizon */
+        /* The ground ring hides everything this far below the horizon, but a row of the picture is not at one
+         * elevation: when the camera pitches, the sides of a row below the horizon look higher than its
+         * middle (the ray is longer there, so it is flatter). Only a band that is covered even at its highest
+         * point may be skipped, or the sides keep a black wedge where the sky stops short of the ring. */
+        if (swc_sky_row_top_elevation(pitch, f, cy - y1, half_w) < -covered)
             continue;
         for (int i = 0; i < 3; i++) {
             Color tl = col(sky_colour(e0, az[i]), 1.0f), bl = col(sky_colour(e1, az[i]), 1.0f);

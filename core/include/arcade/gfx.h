@@ -162,6 +162,30 @@ bool arcade_osk_is_open(void);
 /* The keyboard's top edge in design units: keep what must stay visible above it. */
 float arcade_osk_top(void);
 
+/* ---- Tilt (a phone's accelerometer) ----
+ *
+ * A game that is steered by tilting the device (Post It) asks for it right after arcade_loop_begin(), the way
+ * it asks for a touch scheme: every loop starts without it, and the sensor is only running while a game wants
+ * it (it drains the battery, and the app stops it on its own when it is not in front). Nothing on a computer
+ * has an accelerometer, so there arcade_tilt_use() says no and the game keeps its keyboard and mouse; the
+ * environment variable ARCADE_ACCEL_SIM=1 makes up a phone that is rocked slowly, to try a game's tilt and to
+ * smoke-test it. The maths (which edge is low, relative to how the phone was held a moment ago) is in
+ * arcade/accel.h. */
+/* Asks for the tilt (true) or lets it go (false). True when it will be delivered: the device has an
+ * accelerometer (or the simulation is on). The pose held when it is asked for is "level". */
+bool arcade_tilt_use(bool on);
+/* The tilt now, in g: x > 0 when the screen's right edge is the low side, y > 0 when its top edge is (0.5 =
+ * 30 degrees, each axis -1..1). False until the first reading after arcade_tilt_use() (a few frames), and
+ * when the tilt is not in use. It is (0, 0) for half a second after arcade_tilt_use() and after
+ * arcade_tilt_recentre(), while the hand settles. */
+bool arcade_tilt(float *x, float *y);
+/* The pose held now is level (a pause ends, the player moved). The app does this itself when it comes back to
+ * the front. */
+void arcade_tilt_recentre(void);
+
+/* Smoke tests only: the made-up phone (ARCADE_ACCEL_SIM) switched on or off. */
+void arcade_tilt_test_sim(bool on);
+
 /* Smoke tests only: the touch UI is on, the fingers are the ones given here (ids as a phone would number
  * them) and arcade_poll() reads them instead of the monkey, like on a real device. */
 void arcade_touch_test_begin(void);

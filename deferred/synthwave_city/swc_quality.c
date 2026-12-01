@@ -104,8 +104,12 @@ void swc_quality_mirror_size(const SwcQuality *q, int w, int h, int *mw, int *mh
 static void settle(SwcAdaptiveScale *a) {
     a->over = 0.0;
     a->calm = 0.0;
-    a->cooldown = 1.2;
+    a->cooldown = a->urgent ? SWC_ADAPTIVE_URGENT_COOLDOWN : 1.2;
     a->ema = 0.0;
+}
+
+void swc_adaptive_set_urgent(SwcAdaptiveScale *a, bool urgent) {
+    a->urgent = urgent;
 }
 
 void swc_adaptive_init(SwcAdaptiveScale *a, double min, double max) {
@@ -131,9 +135,12 @@ void swc_adaptive_set_range(SwcAdaptiveScale *a, double min, double max) {
 bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt) {
     if (!(dt > 0.0) || !(frame_ms > 0.0))
         return false;
+    double cap = a->urgent ? SWC_ADAPTIVE_URGENT_DT_CAP : SWC_ADAPTIVE_DT_CAP;
+    dt = dt < cap ? dt : cap;
+    frame_ms = frame_ms < cap * 1000.0 ? frame_ms : cap * 1000.0;
     /* The first seconds are full of shader compiles and uploads; they say nothing about steady cost. */
     a->age += dt;
-    if (a->age < SWC_ADAPTIVE_START_GRACE)
+    if (a->age < (a->urgent ? SWC_ADAPTIVE_URGENT_GRACE : SWC_ADAPTIVE_START_GRACE))
         return false;
     double k = dt * 4.0 < 1.0 ? dt * 4.0 : 1.0;
     a->ema = a->ema == 0.0 ? frame_ms : a->ema + (frame_ms - a->ema) * k;
@@ -152,7 +159,7 @@ bool swc_adaptive_update(SwcAdaptiveScale *a, double frame_ms, double dt) {
         a->calm = 0.0;
         a->over = a->over - dt * 0.5 > 0.0 ? a->over - dt * 0.5 : 0.0;
     }
-    if (a->over >= 1.0 && a->scale > a->min) {
+    if (a->over >= (a->urgent ? SWC_ADAPTIVE_URGENT_OVER : 1.0) && a->scale > a->min) {
         /* A step up that had to be undone within a few seconds was a mistake: wait longer next time. */
         if (a->since_step_up < 5.0)
             a->retry_after = a->retry_after * 2.0 < 240.0 ? a->retry_after * 2.0 : 240.0;
@@ -199,11 +206,12 @@ bool swc_watch_update(SwcStartupWatch *w, double frame_ms, double dt, bool scale
         return false;
     double k = dt * 4.0 < 1.0 ? dt * 4.0 : 1.0; /* the same smoothing as the adaptive scale */
     w->ema = w->ema == 0.0 ? frame_ms : w->ema + (frame_ms - w->ema) * k;
-    if (w->ema > SWC_WATCH_BAD_MS && scale_at_floor)
+    bool crawl = w->ema > SWC_WATCH_CRAWL_MS;
+    if (w->ema > SWC_WATCH_BAD_MS && (scale_at_floor || crawl))
         w->bad += dt;
     else
         w->bad = 0.0;
-    if (w->bad >= SWC_WATCH_HOLD) {
+    if (w->bad >= (crawl ? SWC_WATCH_CRAWL_HOLD : SWC_WATCH_HOLD)) {
         w->open = false; /* one verdict per run */
         return true;
     }

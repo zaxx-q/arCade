@@ -85,6 +85,9 @@ void swc_gpu_note_frame(double seconds);
  * samples in use (0 = none). */
 double swc_gpu_render_scale(void);
 int swc_gpu_msaa_samples(void);
+/* The start-up check is open (true): the adaptive render scale steps down in a hurry (SWC_ADAPTIVE_URGENT_*).
+ */
+void swc_gpu_set_urgent(bool on);
 
 /* Names for the HUD. */
 const char *swc_mood_name(int mood);

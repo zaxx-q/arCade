@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "arcade/gfx.h"
+#include "gfx_accel.h"
 #include "gfx_touch.h"
 #ifdef ARCADE_ANDROID
 #include "gfx_android.h"
@@ -67,6 +68,7 @@ void arcade_gfx_init_sized(bool headless, const char *assets_dir, int width, int
 #ifdef ARCADE_ANDROID
     gfx_android_init();
 #endif
+    gfx_accel_init();
     gfx_text_init(assets_dir);
     SetExitKey(KEY_NULL); /* ESC means "back to the hub", not "close the window" */
     if (!headless) {
@@ -116,11 +118,13 @@ void arcade_flush_input(void) {
     view_sync();
     gfx_touch_flush(
         &g.view); /* back in the hub: the controls are off, and the fingers that are down are old */
+    gfx_accel_reset();
 }
 
 void arcade_loop_begin(const GameContext *ctx) {
     view_sync();
     gfx_touch_game_begin();
+    gfx_accel_reset(); /* every loop starts without the tilt; a game that steers by it asks for it */
     g.headless = ctx->headless;
     g.frame = 0;
     g.max_frames = ctx->max_frames;
@@ -231,6 +235,7 @@ void arcade_frame_end(void) {
     g.native = false;
     view_sync(); /* EndDrawing polled the events: a resize or a mouse move is applied from here on */
     gfx_touch_frame_end(&g.view); /* ... and so are the fingers */
+    gfx_accel_frame_end();
     g.frame++;
 }
 

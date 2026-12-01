@@ -41,6 +41,7 @@ typedef struct synthwave_city_State {
     bool touched;       /* the camera brushed a building this step */
     /* The pointer, for drag looks and double clicks. */
     float prev_aim_x, prev_aim_y;
+    float prev_aim2_x, prev_aim2_y; /* the second finger, last frame */
     bool prev_look;
     bool prev_aim_valid; /* prev_aim_* come from the previous frame (not from before a grab or a release) */
     bool pointer_locked; /* set by the front-end: it hides and captures the cursor, so the mouse looks */

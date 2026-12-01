@@ -166,6 +166,10 @@ double swc_gpu_render_scale(void) {
     return G.scale.scale;
 }
 
+void swc_gpu_set_urgent(bool on) {
+    swc_adaptive_set_urgent(&G.scale, on);
+}
+
 int swc_gpu_msaa_samples(void) {
     return G.ready ? G.post.msaa.samples : 0;
 }
@@ -358,8 +362,7 @@ void swc_render_scene_gpu(const synthwave_city_State *s, double time_s) {
         swc_sky_set_detail(q->tier != SWC_TIER_LOW);
     }
     if (G.interactive && G.real_dt > 0.0) {
-        double real = G.real_dt > 0.1 ? 0.1 : G.real_dt;
-        swc_adaptive_update(&G.scale, real * 1000.0, real);
+        swc_adaptive_update(&G.scale, G.real_dt * 1000.0, G.real_dt); /* (it caps a hitch itself) */
     }
     int w, h;
     scene_size(q, &w, &h);

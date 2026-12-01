@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include "post_it_logic.h"
 
 #include "arcade/playfield.h"
@@ -60,6 +62,8 @@ void post_it_init_sized(post_it_State *s, unsigned seed, int w, int h) {
     s->head = vec2((float)w * 0.5f, (float)h * 0.5f);
     s->spx = s->spy = 0.0f;
     s->tilt_x = s->tilt_y = 0.0f;
+    s->device_tilt = false;
+    s->dev_x = s->dev_y = 0.0f;
     s->blockn = 1;
     s->bx[0] = s->head.x;
     s->by[0] = s->head.y;
@@ -152,6 +156,12 @@ static bool toggle_pause_requested(const ArcadeInput *in) {
     return in->fire_pressed || in->typed == 'p' || in->typed == 'P';
 }
 
+void post_it_set_device_tilt(post_it_State *s, bool valid, float x, float y) {
+    s->device_tilt = valid && isfinite(x) && isfinite(y);
+    s->dev_x = s->device_tilt ? arc_clampf(x, -1.0f, 1.0f) : 0.0f;
+    s->dev_y = s->device_tilt ? arc_clampf(y, -1.0f, 1.0f) : 0.0f;
+}
+
 void post_it_step(post_it_State *s, const ArcadeInput *in, float dt) {
     if (s->over) {
         s->over_t += dt;
@@ -162,7 +172,12 @@ void post_it_step(post_it_State *s, const ArcadeInput *in, float dt) {
     if (s->paused)
         return;
 
-    post_it_tilt_from_input(in, s->w, s->h, &s->tilt_x, &s->tilt_y);
+    if (s->device_tilt && in->move_x == 0.0f && in->move_y == 0.0f) {
+        s->tilt_x = s->dev_x; /* the phone's tilt is already in g, right and up: the pointer's own units */
+        s->tilt_y = s->dev_y;
+    } else {
+        post_it_tilt_from_input(in, s->w, s->h, &s->tilt_x, &s->tilt_y);
+    }
     post_it_drift_from_tilt(s->tilt_x, s->tilt_y, &s->spx, &s->spy);
 
     float k = dt * 50.0f;                 /* k = 1 is one tick of the original 50 Hz game */
