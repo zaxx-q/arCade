@@ -4,15 +4,15 @@ arCade berjalan di Android sebagai satu file **.apk**, dibangun tanpa Gradle, ta
 
 ## Ringkasan
 
-| | |
-|---|---|
-| Hasil | `arCade-vX.Y.Z-android-arm64.apk` di halaman Releases (satu file, seperti build Linux dan Windows) |
-| Perangkat | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung) |
-| Orientasi | landscape (kedua arah), layar penuh |
+|                     |                                                                                                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hasil               | `arCade-vX.Y.Z-android-arm64.apk` di halaman Releases (satu file, seperti build Linux dan Windows)                                                                                                                                                                                                            |
+| Perangkat           | Android 8.0 (API 26) ke atas, CPU **arm64-v8a** (hampir semua HP modern; emulator x86 belum didukung)                                                                                                                                                                                                         |
+| Orientasi           | landscape (kedua arah), layar penuh                                                                                                                                                                                                                                                                           |
 | Yang bisa dimainkan | hub + keempat game di menu (`beat_dodge`, `different_color`, `gritty_golf`, `loop_lap`) dengan kontrol sentuh. Game di `deferred/` (arsip, terkunci sampai vault terisi) ikut terbangun dan semuanya sudah punya kontrol sentuh, **Synthwave City** juga (fase 3d: gerakan jari versi web, belum diuji di HP) |
-| Leaderboard online | **menyala** (fase 5, belum diuji di HP): libcurl + mbedTLS statis, sertifikat Mozilla di dalam aplikasi, izin INTERNET. Lihat [bawah](#leaderboard-online-di-android) |
-| Skor | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall |
-| Identitas aplikasi | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`) |
+| Leaderboard online  | **menyala** (teruji di HP): libcurl + mbedTLS statis, sertifikat Mozilla di dalam aplikasi, izin INTERNET. Lihat [bawah](#leaderboard-online-di-android)                                                                                                                                                      |
+| Skor                | disimpan di folder privat aplikasi (`scores.txt`); terhapus saat aplikasi di-uninstall                                                                                                                                                                                                                        |
+| Identitas aplikasi  | package `io.github.zaxx_q.arcade`. **Jangan diubah** setelah ada yang memasangnya: skor, update, dan kunci terikat pada nama ini (satu baris di `android/AndroidManifest.xml`, dan `PACKAGE` di `tools/verify_apk.sh`)                                                                                        |
 
 ## Memasang dari Releases
 
@@ -52,17 +52,17 @@ tools/build_apk.sh            ->  arCade-....apk     (aapt2 + zip + zipalign -P 
 tools/verify_apk.sh           ->  pemeriksaan dengan tool asli (dijalankan CI setelah build)
 ```
 
-| File | Peran |
-|------|-------|
-| `android/AndroidManifest.xml` | satu `NativeActivity` (`hasCode="false"`, `android.app.lib_name = arcade`), landscape, tanpa permission, `extractNativeLibs="false"` |
-| `android/res/`, `android/make_icon.py` | ikon adaptif dan tema layar penuh; PNG dibuat ulang dengan `python3 android/make_icon.py` (butuh Pillow) |
-| `cmake/ArcadeRaylib.cmake` | raylib `PLATFORM=Android`; mencari NDK lewat `ANDROID_NDK`, `CMAKE_ANDROID_NDK`, atau path toolchain |
-| `app/CMakeLists.txt` | hub menjadi `libarcade.so` (SHARED), `-u ANativeActivity_onCreate`, alignment 16 KB, di-strip saat Release |
-| `core/gfx/gfx_android.c` | folder data privat, suara dibisukan saat aplikasi tidak di depan, dan akselerometer (sensor lewat looper, rotasi layar lewat JNI) |
-| `core/gfx/gfx_accel.c` | `arcade_tilt_use/arcade_tilt/arcade_tilt_recentre` untuk game; di komputer, HP khayalan (`ARCADE_ACCEL_SIM=1`) |
-| `tools/build_apk.sh` | membuat, meluruskan (zipalign), dan menandatangani APK; `--version-code X.Y.Z` mencetak `versionCode` |
-| `tools/verify_apk.sh` | memeriksa APK jadi: paket, versi, SDK, ABI, tanpa permission, tanda tangan, alignment 16 KB, library hanya butuh library sistem |
-| `.github/workflows/android.yml` | workflow yang dipanggil `release.yml` dan `ci.yml`, atau dijalankan manual |
+| File                                   | Peran                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `android/AndroidManifest.xml`          | satu `NativeActivity` (`hasCode="false"`, `android.app.lib_name = arcade`), landscape, tanpa permission, `extractNativeLibs="false"` |
+| `android/res/`, `android/make_icon.py` | ikon adaptif dan tema layar penuh; PNG dibuat ulang dengan `python3 android/make_icon.py` (butuh Pillow)                             |
+| `cmake/ArcadeRaylib.cmake`             | raylib `PLATFORM=Android`; mencari NDK lewat `ANDROID_NDK`, `CMAKE_ANDROID_NDK`, atau path toolchain                                 |
+| `app/CMakeLists.txt`                   | hub menjadi `libarcade.so` (SHARED), `-u ANativeActivity_onCreate`, alignment 16 KB, di-strip saat Release                           |
+| `core/gfx/gfx_android.c`               | folder data privat, suara dibisukan saat aplikasi tidak di depan, dan akselerometer (sensor lewat looper, rotasi layar lewat JNI)    |
+| `core/gfx/gfx_accel.c`                 | `arcade_tilt_use/arcade_tilt/arcade_tilt_recentre` untuk game; di komputer, HP khayalan (`ARCADE_ACCEL_SIM=1`)                       |
+| `tools/build_apk.sh`                   | membuat, meluruskan (zipalign), dan menandatangani APK; `--version-code X.Y.Z` mencetak `versionCode`                                |
+| `tools/verify_apk.sh`                  | memeriksa APK jadi: paket, versi, SDK, ABI, tanpa permission, tanda tangan, alignment 16 KB, library hanya butuh library sistem      |
+| `.github/workflows/android.yml`        | workflow yang dipanggil `release.yml` dan `ci.yml`, atau dijalankan manual                                                           |
 
 `versionCode = (major * 1000 + minor) * 1000 + patch`: selalu naik mengikuti versi, itu yang dibandingkan Android untuk memutuskan "update". Karena itu `minor` dan `patch` harus di bawah 1000. `minSdk` 26 dan `targetSdk` 35 ada di `tools/build_apk.sh`.
 
@@ -85,7 +85,7 @@ Tanpa `--keystore`, `build_apk.sh` membuat kunci sekali pakai. Variabel `BUILD_T
 
 ## Kunci penandatangan rilis (sekali saja)
 
-Android hanya mau memperbarui aplikasi jika APK baru ditandatangani **kunci yang sama**. Kunci rilis dibuat sekali, disimpan sebagai secret repository, dan dipakai `release.yml`. Build rilis **gagal dengan sengaja** bila secret-nya belum ada: APK dengan kunci sekali pakai tidak boleh sampai ke rilis (tidak akan bisa diperbarui). Rilis Linux dan Windows tetap terbit tanpa APK (lihat [CI dan rilis](#ci-dan-rilis)).
+Android hanya mau memperbarui aplikasi jika APK baru ditandatangani **kunci yang sama**. Kunci rilis dibuat sekali, disimpan sebagai secret repository, dan dipakai `release.yml`. Build rilis **gagal dengan sengaja** bila secret-nya belum ada (dan menahan publikasi rilis): APK dengan kunci sekali pakai tidak boleh sampai ke rilis (tidak akan bisa diperbarui). Lihat [CI dan rilis](#ci-dan-rilis).
 
 ```bash
 keytool -genkeypair -v -keystore arcade-release.jks -alias arcade -keyalg RSA -keysize 2048 -validity 10000
@@ -105,38 +105,36 @@ gh variable set ARCADE_KEY_SHA256 --body "<sidik jari SHA256 di atas>"
 ## CI dan rilis
 
 - `release.yml` -> job `build-android` -> `android.yml` (`release: true`) -> artifact `release-android` -> ikut dipublikasikan dan masuk `SHA256SUMS.txt`.
-- **Belum wajib.** Sampai satu rilis berhasil membawa APK, kegagalan job Android (kunci belum ada, masalah NDK) tidak menahan rilis Linux dan Windows: `publish` jalan tanpa APK dan memberi peringatan di ringkasan. Setelah terbukti hijau, hapus baris `if:` di job `publish` pada `release.yml` supaya Android wajib (lihat [RELEASING.md](RELEASING.md)).
-- `ci.yml` menjalankan job `android` pada pull request yang menyentuh kode C, CMake, atau paket Android. Job ini juga belum termasuk `CI OK`; tambahkan ke `needs` `ci-ok` setelah hijau.
+- **Wajib untuk rilis:** kegagalan `build-android` menahan `publish`, sehingga tidak ada rilis tanpa APK bertanda tangan resmi (lihat [RELEASING.md](RELEASING.md)).
+- `ci.yml` menjalankan job `android` (bersama `gles3` dan `online-tls`) pada pull request yang menyentuh kode C, CMake, aset, atau paket Android; ketiganya sudah termasuk `needs` milik `ci-ok` (otomatis dilewati pada PR dokumentasi saja).
 - `android.yml` mem-pin NDK `28.2.13676358` (r28c), build-tools `35.0.0`, dan platform `android-35`. Kalau image runner tidak membawanya, `sdkmanager` memasangnya.
 
 ## Status verifikasi
 
-**Sudah terbukti** (dijalankan oleh pemilik proyek): CI Android hijau dengan NDK, aapt2, apksigner, dan zipalign asli (run pertama menemukan tiga perbedaan format keluaran tool yang sudah diperbaiki dan diuji), aplikasi terbuka di HP, game berjalan, dan suara jalan.
+**Sudah terbukti** (dijalankan oleh pemilik proyek): CI Android hijau dengan NDK, aapt2, apksigner, dan zipalign asli (run pertama menemukan tiga perbedaan format keluaran tool yang sudah diperbaiki dan diuji), `release.yml` `dry_run = true` hijau dengan kunci rilis (`ARCADE_KEY_SHA256` terverifikasi), aplikasi terbuka di HP, game berjalan, suara jalan, **leaderboard online** terhubung di HP, dan **akselerometer/giroskop** (Post It) bekerja di HP.
 
 **Belum dikonfirmasi:**
 
 1. Kontrol sentuh Beat Dodge dan Beat Catch yang baru (dua tombol panah dan ketuk lane): sudah diuji dengan tes unit dan jari skrip di smoke test, tetapi belum dicoba di HP.
-2. Perilaku di latar belakang (suara berhenti, lanjut saat kembali), dan pita hitam di sekitar notch pada HP tertentu.
+2. Perilaku di latar belakang (suara berhenti, lanjut saat kembali; sensor berhenti saat aplikasi tidak di depan), dan pita hitam di sekitar notch pada HP tertentu.
 3. HP dengan halaman memori 16 KB (library sudah diperiksa `tools/verify_apk.sh`, tetapi tidak dijalankan di perangkat seperti itu).
-4. **Akselerometer di Post It** (kode sensor dan JNI tidak bisa dikompilasi di lingkungan pengembangan tanpa NDK; hanya diperiksa dengan header pengganti, dan CI `android` yang akan mengompilasinya): arah miring (tepi kanan rendah = dunia hanyut ke kanan), rotasi landscape 1 dan 3 (HP dibalik 180 derajat), apakah 0,5 detik "menetap" dan kepekaan 30 derajat nyaman, apakah sensor berhenti saat aplikasi ke latar belakang, dan apakah ketukan jempol yang tidak sengaja memang tidak lagi menjeda.
-5. **Release dengan `dry_run = true`** sekali untuk memeriksa kunci rilis, lalu menjadikan job Android wajib (lihat [CI dan rilis](#ci-dan-rilis)).
-6. Bila ada yang gagal: `adb logcat`; `UnsatisfiedLinkError` berarti library atau simbol hilang, "dlopen failed ... page size" berarti alignment 16 KB.
+4. Bila ada yang gagal: `adb logcat`; `UnsatisfiedLinkError` berarti library atau simbol hilang, "dlopen failed ... page size" berarti alignment 16 KB.
 
 ## Rencana fase berikutnya
 
 Tiap fase adalah satu PR yang bisa dirilis sendiri. Urutan yang disarankan:
 
-| Fase | Isi | Ukuran | Uji di HP |
-|------|-----|--------|-----------|
-| 2 | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat) | selesai | ya |
-| 3a | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai) | selesai | cepat |
-| 4 | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub) | selesai, belum diuji di HP | ya |
-| 5 | Leaderboard online (libcurl + mbedTLS) | selesai, belum diuji di HP | ya |
-| 3b | Tombol huruf di layar ("soft key") untuk R, P, U, C: ghost_loop, laser_mirrors, loop_lap | selesai, belum diuji di HP | ya |
-| 3c | Sandbox: bilah tombol besar dan kisi pemilih elemen untuk jari | selesai, belum diuji di HP | ya |
-| 3d | Synthwave City dengan sentuhan: gerakan jari versi web (seret = lihat, tahan = terbang, jari kedua = dorong, cubit = zoom, ketuk ganda = ambil alih), mulai di "low", pindah ke renderer CPU bila terlalu lambat saat mulai, dan bisa diterbangkan dari hub | selesai, belum diuji di HP | ya |
-| 3e | Hub: menu tidak lagi berkedip saat kembali dari kota; pindah ke renderer CPU lebih cepat bila GPU merangkak; sayap hitam di cakrawala renderer CPU; terbang dengan dua jari tetap bisa melihat; Post It dikemudikan dengan memiringkan HP | selesai, belum diuji di HP | ya |
-| 3f | Gritty Golf mencatat skor bagaimanapun pemain kembali ke hub (tanpa tombol "finish"); leaderboard punya tombol panah `<` `>` di kiri dan kanan judul game | selesai, belum diuji di HP | ya |
+| Fase | Isi                                                                                                                                                                                                                                                         | Ukuran                               | Uji di HP |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------- |
+| 2    | Beat Dodge dan Beat Catch: dua tombol panah dan ketuk lane (sudah dibuat)                                                                                                                                                                                   | selesai                              | ya        |
+| 3a   | `TOUCH_SCHEME_POINTER` untuk game yang isinya ketukan; game berstik dipakai apa adanya, hanya diperiksa (selesai)                                                                                                                                           | selesai                              | cepat     |
+| 4    | OpenGL ES 3.0: renderer GPU Synthwave City (juga untuk latar hub)                                                                                                                                                                                           | selesai, belum diuji di HP           | ya        |
+| 5    | Leaderboard online (libcurl + mbedTLS)                                                                                                                                                                                                                      | selesai, teruji di HP                | ya        |
+| 3b   | Tombol huruf di layar ("soft key") untuk R, P, U, C: ghost_loop, laser_mirrors, loop_lap                                                                                                                                                                    | selesai, belum diuji di HP           | ya        |
+| 3c   | Sandbox: bilah tombol besar dan kisi pemilih elemen untuk jari                                                                                                                                                                                              | selesai, belum diuji di HP           | ya        |
+| 3d   | Synthwave City dengan sentuhan: gerakan jari versi web (seret = lihat, tahan = terbang, jari kedua = dorong, cubit = zoom, ketuk ganda = ambil alih), mulai di "low", pindah ke renderer CPU bila terlalu lambat saat mulai, dan bisa diterbangkan dari hub | selesai, belum diuji di HP           | ya        |
+| 3e   | Hub: menu tidak lagi berkedip saat kembali dari kota; pindah ke renderer CPU lebih cepat bila GPU merangkak; sayap hitam di cakrawala renderer CPU; terbang dengan dua jari tetap bisa melihat; Post It dikemudikan dengan memiringkan HP                   | selesai (akselerometer teruji di HP) | ya        |
+| 3f   | Gritty Golf mencatat skor bagaimanapun pemain kembali ke hub (tanpa tombol "finish"); leaderboard punya tombol panah `<` `>` di kiri dan kanan judul game                                                                                                   | selesai, belum diuji di HP           | ya        |
 
 Fase 4 dan 5 didahulukan dari 3b-3d karena memberi pengaruh paling besar ke tampilan dan fitur, dan karena kontrolnya bisa disempurnakan setelah ada umpan balik dari HP.
 
@@ -144,20 +142,20 @@ Fase 4 dan 5 didahulukan dari 3b-3d karena memberi pengaruh paling besar ke tamp
 
 Hasil membaca kode dan melihat tangkapan layar dengan `ARCADE_TOUCH_UI=1`; **belum diuji di HP**. Hampir semua game hanya memakai `ArcadeInput`; tombol yang tidak punya padanan sentuh hanyalah huruf lewat `typed`.
 
-| Game | Cara main | Skema | Pekerjaan |
-|------|-----------|-------|-----------|
-| beat_dodge | lane | `LEFT_RIGHT` + `POINTER` untuk pilih lagu | selesai |
-| different_color | ketuk kotak | `POINTER` | selesai |
-| gritty_golf | ketuk di mana saja; tombol L/R/P ada di panel kanan; skor masuk leaderboard bagaimanapun pemain kembali ke hub (tidak ada tombol "finish" lagi) | `POINTER` | selesai (lingkaran kontrol tidak lagi menutupi tombol panel "restart") |
-| loop_lap | tahan jari di sisi kiri/kanan = BRAKE/GO; P = jeda | `POINTER` + soft key P | selesai |
-| absorb_grow, echo_maze, time_shooter | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter) | `STICK` (bawaan) | diperiksa lewat tangkapan layar: tidak perlu diubah |
-| ghost_loop | stik + aksi; R, U, C untuk ulang/batal/hapus | `STICK` + soft key R U C | selesai |
-| laser_mirrors | ketuk cermin; R = reset | `POINTER` + soft key R | selesai (petak di kiri bawah tidak lagi tertutup stik) |
-| bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk | `POINTER` | selesai |
-| master_juggler | geser jari = gerakkan trampolin | `STICK` (bawaan) | diperiksa: tetap bawaan, karena pilihan level awal memakai Up/Down yang hanya ada di stik; jari lain tetap menggerakkan trampolin lewat penunjuk |
-| post_it | miring dengan mouse; klik = jeda | `POINTER` + soft key P, dan dunia dimiringkan dengan **memiringkan HP** (akselerometer); tanpa sensor, bawaan (stik = miring, ketuk = jeda) | selesai (belum diuji di HP: arah, rotasi, kepekaan) |
-| sandbox | satu jari melukis; bilah tombol besar: ELEMENT (membuka kisi pemilih), ERASER, kuas - dan +, THERMAL, PAUSE, CLEAR dan RESET (dua ketukan) | `POINTER` + bilah buatan game sendiri | selesai (palet desktop 23 satuan tidak bisa dipakai jari; tidak memakai soft key karena CLEAR dan RESET harus jauh dari tempat jari mulai melukis) |
-| synthwave_city | seret = lihat, tahan = terbang, jari kedua = dorong; tur: seret = geser, cubit = zoom, ketuk ganda = ambil alih; tombol G V T B | `FINGERS` + soft key | selesai (fase 3d; juga dari hub: ketuk latar kota) |
+| Game                                                    | Cara main                                                                                                                                       | Skema                                                                                                                                       | Pekerjaan                                                                                                                                          |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| beat_dodge                                              | lane                                                                                                                                            | `LEFT_RIGHT` + `POINTER` untuk pilih lagu                                                                                                   | selesai                                                                                                                                            |
+| different_color                                         | ketuk kotak                                                                                                                                     | `POINTER`                                                                                                                                   | selesai                                                                                                                                            |
+| gritty_golf                                             | ketuk di mana saja; tombol L/R/P ada di panel kanan; skor masuk leaderboard bagaimanapun pemain kembali ke hub (tidak ada tombol "finish" lagi) | `POINTER`                                                                                                                                   | selesai (lingkaran kontrol tidak lagi menutupi tombol panel "restart")                                                                             |
+| loop_lap                                                | tahan jari di sisi kiri/kanan = BRAKE/GO; P = jeda                                                                                              | `POINTER` + soft key P                                                                                                                      | selesai                                                                                                                                            |
+| absorb_grow, echo_maze, time_shooter                    | stik (+ aksi, + jari kedua untuk bidik/tembak di time_shooter)                                                                                  | `STICK` (bawaan)                                                                                                                            | diperiksa lewat tangkapan layar: tidak perlu diubah                                                                                                |
+| ghost_loop                                              | stik + aksi; R, U, C untuk ulang/batal/hapus                                                                                                    | `STICK` + soft key R U C                                                                                                                    | selesai                                                                                                                                            |
+| laser_mirrors                                           | ketuk cermin; R = reset                                                                                                                         | `POINTER` + soft key R                                                                                                                      | selesai (petak di kiri bawah tidak lagi tertutup stik)                                                                                             |
+| bw_reflex, new_star, spike_dart, tower_stacker, sort_it | ketuk                                                                                                                                           | `POINTER`                                                                                                                                   | selesai                                                                                                                                            |
+| master_juggler                                          | geser jari = gerakkan trampolin                                                                                                                 | `STICK` (bawaan)                                                                                                                            | diperiksa: tetap bawaan, karena pilihan level awal memakai Up/Down yang hanya ada di stik; jari lain tetap menggerakkan trampolin lewat penunjuk   |
+| post_it                                                 | miring dengan mouse; klik = jeda                                                                                                                | `POINTER` + soft key P, dan dunia dimiringkan dengan **memiringkan HP** (akselerometer); tanpa sensor, bawaan (stik = miring, ketuk = jeda) | selesai (teruji di HP)                                                                                                                             |
+| sandbox                                                 | satu jari melukis; bilah tombol besar: ELEMENT (membuka kisi pemilih), ERASER, kuas - dan +, THERMAL, PAUSE, CLEAR dan RESET (dua ketukan)      | `POINTER` + bilah buatan game sendiri                                                                                                       | selesai (palet desktop 23 satuan tidak bisa dipakai jari; tidak memakai soft key karena CLEAR dan RESET harus jauh dari tempat jari mulai melukis) |
+| synthwave_city                                          | seret = lihat, tahan = terbang, jari kedua = dorong; tur: seret = geser, cubit = zoom, ketuk ganda = ambil alih; tombol G V T B                 | `FINGERS` + soft key                                                                                                                        | selesai (fase 3d; juga dari hub: ketuk latar kota)                                                                                                 |
 
 **Soft key** (fase 3b, selesai): `arcade_touch_keys("RPU")` menggambar tombol bulat kecil berhuruf yang mengirim `typed`, sehingga game tidak perlu tahu soal papan ketik layar. Satu fungsi baru di `gfx.h`; `ArcadeInput` dan fungsi loop yang ada tidak berubah. Logikanya murni C di `core/src/touch.c` (diuji `tests/test_touch.c`); jari skripnya diperiksa di `--smoke all` (build headless). Yang belum diketahui sampai dicoba di HP: apakah kolom di tepi kanan terjangkau jempol dengan nyaman, dan apakah ukurannya (jari-jari 28, area sentuh 1,3 kali lebih besar) cukup untuk ketukan yang tepat.
 
@@ -174,7 +172,7 @@ Catatan alat: pemeriksaan "jari skrip" di `arCade --smoke all` hanya berjalan di
 - Tingkat kualitas bawaan di layar sentuh adalah **"low"** (`swc_default_tier()`: tanpa MSAA, tanpa cermin pantulan, tanpa kerumunan, lalu lintas lebih tipis, skala render 0,5 sampai 0,85), untuk game maupun latar hub; di komputer tetap "high". Skala adaptif hanya menukar resolusi, bukan MSAA atau kepadatan, jadi HP mulai dari yang paling ringan (sebelumnya "medium"); tombol V (tombol huruf V di layar) menaikkan tingkatnya: low, high, medium, low.
 - **Pindah ke renderer CPU bila GPU terlalu lambat, sekali, saat mulai** (hanya di layar sentuh): `SwcStartupWatch` (`swc_quality.[ch]`, murni dan diuji) mengamati bingkai yang digambar. Pemeriksaan mulai 2,5 detik sesudah mulai (shader dikompilasi, atlas dibangun) dan berjalan paling lama 60 detik. Dua jalan menuju keputusan "GPU TOO SLOW" (pindah ke renderer CPU): **merangkak**, bila waktu bingkai yang dihaluskan di atas 100 ms (di bawah 10 fps) selama 1,5 detik berturut-turut, **tidak peduli** skala render sudah di batas bawah atau belum (menurunkan resolusi tidak akan menolong GPU yang sebegini lambat, dan pemain tidak bisa mengetik namanya selama menunggu); atau **lambat**, bila di atas 40 ms selama 2 detik berturut-turut **dan** skala render sudah di batas bawah tingkatnya. Waktu bingkai dihitung dalam waktu nyata: satu bingkai macet sampai 2 detik tetap dihitung (dulu bingkai 0,5 detik atau lebih diabaikan, sehingga GPU yang merangkak tidak pernah memajukan pemeriksaan), dan yang lebih lama dari itu dianggap aplikasi di latar belakang dan diabaikan. Selama pemeriksaan berjalan, skala render adaptif juga dalam mode "mendesak" (`swc_gpu_set_urgent`): masa tenang 2 detik, turun bila lewat target 0,4 detik, jeda antar langkah 0,4 detik (biasanya 3, 1, dan 1,2 detik), dan satu bingkai yang lambat dihitung sampai 0,25 detik (biasanya 0,1), supaya resolusi turun secepatnya sebelum keputusan diambil. Pemeriksaan berakhir seketika bila pemain menekan G atau V; sesudah pemain memilih GPU dengan G, tidak ada lagi perpindahan otomatis, dan tidak pernah ada perpindahan otomatis kembali. Keputusan diingat selama program berjalan, jadi latar hub dan game dari arsip tidak mengulangnya. Angkanya (`SWC_WATCH_*`, `SWC_ADAPTIVE_URGENT_*`) adalah tebakan yang belum diukur di HP.
 
-Cara memeriksanya tanpa HP: `bash tools/check_es3.sh` membangun arCade terhadap raylib "ES 3.0" di desktop (EGL lewat Mesa, di bawah Xvfb bila tidak ada layar) dan menjalankan `--smoke synthwave_city` di tingkat bawaan HP; semua 27 program shader dikompilasi oleh driver ES 3.0 sungguhan dan target render dibuat; peringatan `SWC:` apa pun menggagalkan pemeriksaan (kontrol negatif: tanpa konversi versi, pemeriksaan gagal). CI menjalankannya sebagai job `gles3` (belum wajib). Hasil lokal: "GPU HIGH, MSAA 4x" di desktop dan "GPU MEDIUM" dengan UI sentuh; bingkai ES 3.0 sama dengan GL 3.3 (selisih terbesar 2/255 pada 0,06% piksel, dari percobaan awal). Varying terbanyak 14 dari minimum 15 vektor yang dijamin ES 3.0.
+Cara memeriksanya tanpa HP: `bash tools/check_es3.sh` membangun arCade terhadap raylib "ES 3.0" di desktop (EGL lewat Mesa, di bawah Xvfb bila tidak ada layar) dan menjalankan `--smoke synthwave_city` di tingkat bawaan HP; semua 27 program shader dikompilasi oleh driver ES 3.0 sungguhan dan target render dibuat; peringatan `SWC:` apa pun menggagalkan pemeriksaan (kontrol negatif: tanpa konversi versi, pemeriksaan gagal). CI menjalankannya sebagai job `gles3` (wajib di `ci-ok` saat kode terkait berubah). Hasil lokal: "GPU HIGH, MSAA 4x" di desktop dan "GPU MEDIUM" dengan UI sentuh; bingkai ES 3.0 sama dengan GL 3.3 (selisih terbesar 2/255 pada 0,06% piksel, dari percobaan awal). Varying terbanyak 14 dari minimum 15 vektor yang dijamin ES 3.0.
 
 **Yang tidak terbukti, dan harus dicoba di HP:**
 
@@ -185,16 +183,16 @@ Cara memeriksanya tanpa HP: `bash tools/check_es3.sh` membangun arCade terhadap 
 
 ## Leaderboard online di Android
 
-Dikerjakan di fase 5; **belum diuji di HP** (server asli tidak terjangkau dari lingkungan pengembangan, dan NDK belum pernah dijalankan di sana: CI yang pertama membangunnya). Transportnya sudah terpisah dari protokol (`LbnTransport`), server berupa HTTPS biasa, dan skor serta token disimpan di folder data pribadi aplikasi (`internalDataPath`). Yang khusus Android hanya dua: library TLS dan daftar sertifikat tepercaya.
+Dikerjakan di fase 5 dan **sudah teruji di HP**. Transportnya sudah terpisah dari protokol (`LbnTransport`), server berupa HTTPS biasa, dan skor serta token disimpan di folder data pribadi aplikasi (`internalDataPath`). Yang khusus Android hanya dua: library TLS dan daftar sertifikat tepercaya.
 
 **Dipilih: libcurl + mbedTLS (statis) + bundel CA Mozilla yang ditanam di aplikasi.**
 
-| Opsi | Biaya | Risiko | Catatan |
-|------|-------|--------|---------|
-| libcurl + mbedTLS statis | hanya CMake (tanpa perl, tanpa paket sistem); sekitar 1,7 MB (program probe x86 lengkap; arm64 belum diukur) | rendah: kode `net_curl.c` yang sama dengan desktop | **dipilih** |
-| libcurl + OpenSSL dibangun untuk arm64 | perl + make di CI; perkiraan beberapa MB lebih besar | sedang | sama dengan rilis Linux, tetapi langkah build lebih berat |
-| JNI `HttpURLConnection` | tanpa library TLS; memakai penyimpanan sertifikat dan proxy sistem | tinggi: jalur kode berbeda, tidak bisa diuji di desktop atau CI | cadangan jika TLS/CA bermasalah |
-| Cronet, BoringSSL | berat (C++/Go) | tinggi | ditolak |
+| Opsi                                   | Biaya                                                                                                                                           | Risiko                                                          | Catatan                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
+| libcurl + mbedTLS statis               | hanya CMake (tanpa perl, tanpa paket sistem); program probe x86 sekitar 1,7 MB, dan di arm64 total `libarcade.so` sekitar 4,65 MB (APK 4,74 MB) | rendah: kode `net_curl.c` yang sama dengan desktop              | **dipilih**                                               |
+| libcurl + OpenSSL dibangun untuk arm64 | perl + make di CI; perkiraan beberapa MB lebih besar                                                                                            | sedang                                                          | sama dengan rilis Linux, tetapi langkah build lebih berat |
+| JNI `HttpURLConnection`                | tanpa library TLS; memakai penyimpanan sertifikat dan proxy sistem                                                                              | tinggi: jalur kode berbeda, tidak bisa diuji di desktop atau CI | cadangan jika TLS/CA bermasalah                           |
+| Cronet, BoringSSL                      | berat (C++/Go)                                                                                                                                  | tinggi                                                          | ditolak                                                   |
 
 Apa yang ada di repo sekarang:
 
@@ -207,18 +205,17 @@ Yang sudah dicoba di Linux x86 (jalur TLS yang sama dengan Android, tanpa NDK):
 
 - `net_curl.c`, probe, dan `test_online` terbangun dengan `-Werror` dan mbedTLS 3.6.8; `test_online` 8 dari 8 lulus; biner tanpa satu pun simbol OpenSSL dan tanpa library TLS dinamis.
 - mbedTLS mem-parse ke-113 sertifikat bundel (tanpa yang dilewati).
-- `bash tools/tests/test_online_tls.sh` menjalankan klien yang asli terhadap server HTTPS di localhost dengan sertifikat buatan sendiri: CA yang diberikan lewat `SSL_CERT_FILE` diterima dan permintaan sampai ke server; CA yang tidak dikenal (hanya daftar Mozilla di dalam program) ditolak dan **tidak ada** permintaan yang terkirim; nama yang tidak ada di sertifikat (`127.0.0.2`) ditolak dan tidak ada permintaan yang terkirim. Dua uji tolak itu sama pentingnya dengan yang pertama: membuktikan program benar-benar memeriksa lawan bicaranya. CI menjalankannya sebagai job `online-tls` (belum wajib).
+- `bash tools/tests/test_online_tls.sh` menjalankan klien yang asli terhadap server HTTPS di localhost dengan sertifikat buatan sendiri: CA yang diberikan lewat `SSL_CERT_FILE` diterima dan permintaan sampai ke server; CA yang tidak dikenal (hanya daftar Mozilla di dalam program) ditolak dan **tidak ada** permintaan yang terkirim; nama yang tidak ada di sertifikat (`127.0.0.2`) ditolak dan tidak ada permintaan yang terkirim. Dua uji tolak itu sama pentingnya dengan yang pertama: membuktikan program benar-benar memeriksa lawan bicaranya. CI menjalankannya sebagai job `online-tls` (wajib di `ci-ok` saat kode terkait berubah).
+- Job `android` di CI sudah mengompilasi silang curl + mbedTLS dengan NDK arm64-v8a: `libarcade.so` 4,65 MB, APK jadi 4,74 MB, dan `verify_apk.sh` lulus tanpa library tambahan.
 
-**Yang tidak terbukti, dan harus dicoba di HP:**
+- Di HP: tab Online dan koneksi ke server asli sudah teruji berjalan.
 
-1. Kompilasi silang NDK untuk curl dan mbedTLS (job `android` di CI yang pertama menunjukkannya) dan ukuran akhir `.so`.
-2. Server asli (`arcade-leaderboard...workers.dev`): rantai sertifikatnya harus berakhir di salah satu dari 113 akar itu (rantai Google Trust Services atau Let's Encrypt, yang ada di daftar, jadi seharusnya baik).
-3. Perilaku jaringan di HP: DNS dan IPv6 lewat `getaddrinfo`, berpindah Wi-Fi ke data seluler, mode hemat data, jeda sekitar puluhan milidetik saat jabat tangan TLS pertama (daftar 113 sertifikat di-parse sekali per koneksi baru, dan `net_poll` berjalan di jalur bingkai).
-4. Uji di HP: tab Online muncul, nama pemain dengan papan ketik layar, kirim dan lihat skor; matikan jaringan lalu pastikan pesan "offline"; pasang tanggal yang salah untuk melihat kesalahan sertifikat (harus tampil offline, bukan mengirim tanpa pemeriksaan).
+**Belum diuji khusus untuk skenario jaringan/tepi di HP:**
+
+1. Perilaku jaringan di HP saat berpindah Wi-Fi ke data seluler, mode hemat data, matikan jaringan untuk memastikan pesan "offline", atau tanggal sistem yang salah (harus tampil offline, bukan mengirim tanpa pemeriksaan sertifikat).
 
 ## Batasan dan pekerjaan lanjutan
 
-- **Game `deferred/`:** logika dan tampilan sudah dibangun, tetapi kontrol sentuhnya belum dibuat (satu per satu, mulai dari yang paling sederhana; Beat Dodge dan Beat Catch adalah contoh cara meminta skema sentuh sendiri).
 - **Bilah navigasi dan notch:** layar penuh memakai bendera jendela dasar; menyembunyikan bilah navigasi sepenuhnya dan memakai area di sekitar notch butuh JNI. Untuk sekarang, Android menahan konten di luar notch (kemungkinan ada pita hitam di sisi).
 - **ABI lain** (x86_64 untuk emulator, armeabi-v7a): tambahkan preset dan folder `lib/<abi>/`; `versionCode` perlu skema per-ABI jika APK dipisah.
 - **Play Store:** butuh AAB, `targetSdk` terbaru, dan kebijakan data; di luar cakupan sekarang.

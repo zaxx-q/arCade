@@ -78,14 +78,13 @@ jobs:
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
 
-  # Not required yet: it is not in the `needs` of ci-ok, so a failure is visible on the pull request but does not
-  # block the merge. Add `android` to that list once the build has been green on a real run (docs/ANDROID.md).
+  # Required when Android/C/CMake/asset files change (skipped otherwise, which `ci-ok` allows).
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
     uses: ./.github/workflows/android.yml
 
-  # Also not required yet. The Synthwave City GPU renderer runs on OpenGL ES 3.0 on a phone; this builds arCade
+  # Required with `android`. The Synthwave City GPU renderer runs on OpenGL ES 3.0 on a phone; this builds arCade
   # against raylib's ES 3.0 backend and runs it on Mesa, so every shader is compiled by a real ES 3.0 driver
   # without the NDK (tools/check_es3.sh). It runs when the Android job does: the same C code is involved.
   gles3:
@@ -102,7 +101,7 @@ jobs:
       - name: Synthwave City on OpenGL ES 3.0
         run: bash tools/check_es3.sh
 
-  # Also not required yet. The Android build talks HTTPS through libcurl + mbedTLS and the certificates compiled
+  # Required with `android`. The Android build talks HTTPS through libcurl + mbedTLS and the certificates compiled
   # into the program. This builds that same stack on Linux and tries it against a throw-away HTTPS server on
   # localhost: a trusted certificate is accepted, an unknown CA and a wrong name are refused and nothing is sent
   # (tools/tests/test_online_tls.sh). It runs when the Android job does.
@@ -121,7 +120,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [pr-title, checks]
+    needs: [pr-title, checks, android, gles3, online-tls]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed (or were legitimately skipped)

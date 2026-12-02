@@ -178,10 +178,6 @@ jobs:
 
   publish:
     needs: [version, build-linux, build-windows, build-android]
-    # The Android build is not required yet: until a release has gone through with it (docs/ANDROID.md), a failed
-    # Android job (a missing key, an NDK problem) still lets Linux and Windows publish, without the .apk, and says so.
-    # To make it required, delete this `if:` (then every job in `needs` must succeed).
-    if: ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the tag and the release
@@ -191,16 +187,10 @@ jobs:
       PRERELEASE: ${{ inputs.prerelease }}
       DRY_RUN: ${{ inputs.dry_run }}
       GH_TOKEN: ${{ github.token }}
-      ANDROID_RESULT: ${{ needs.build-android.result }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Say so when there is no Android .apk
-        if: needs.build-android.result != 'success'
-        run: |
-          echo "::warning::build-android finished with '$ANDROID_RESULT': this release has no Android .apk (see that job's log)"
-          echo "### No Android .apk in this release (build-android: $ANDROID_RESULT)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v7
         with:
           pattern: release-*
