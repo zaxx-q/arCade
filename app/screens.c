@@ -947,7 +947,9 @@ static void format_age(char *out, size_t size, long long secs) {
         snprintf(out, size, "%lld d ago", secs / 86400);
 }
 
-/* Top right of the Online tab: is the server reachable, how old is this copy, what is still waiting. */
+/* Is the server reachable, how old is this copy, what is still waiting. Above the panel, on the line of the
+ * "leaderboard" subtitle, right-aligned with the panel: inside it, on the row of the game's name, a long line
+ * ("offline, updated 3 days ago, 12 waiting") would run under the right arrow. */
 static void draw_online_status(const AppState *app, const LbView *v) {
     const LbnClient *c = &app->lbn;
     LbnStatus st = lbn_status(c);
@@ -969,7 +971,7 @@ static void draw_online_status(const AppState *app, const LbView *v) {
     }
     if (c->outbox.count > 0)
         snprintf(line + n, sizeof(line) - (size_t)n, ", %d waiting", c->outbox.count);
-    gfx_text_right(line, 1060, 138, 17, col);
+    gfx_text_right(line, 1100, 82, 17, col);
 }
 
 /* What an empty online list means. */
@@ -1009,6 +1011,69 @@ static void draw_notice(const AppState *app, const LbView *v) {
     gfx_text_center("Press Enter to turn online scores on", cx, 490, 24, ARC_COL_GREEN);
 }
 
+/* The arrows either side of the game's name ("< SORT IT >"): the same as the Left/Right keys, for a mouse and
+ * for a finger. They keep at least LB_ARROW_MIN_HALF from the centre, so a short name does not pull them in
+ * and every tap lands in the same place however the names change as the player pages through the games; a
+ * long name pushes them out. One function lays them out, for drawing and for hit-testing both. */
+#define LB_ARROW_W 56
+#define LB_ARROW_H 44
+#define LB_ARROW_Y 122
+#define LB_ARROW_GAP 16
+#define LB_ARROW_MIN_HALF 110
+#define LB_ARROW_GRAB 8 /* the hit area is this much bigger than the button on every side */
+
+static void lb_arrow_rects(const LbView *v, Rectangle *prev, Rectangle *next) {
+    int half = arc_maxi(gfx_text_width(v->heading, 28) / 2, LB_ARROW_MIN_HALF);
+    float cx = ARC_SCREEN_W / 2.0f;
+    *prev = (Rectangle){cx - (float)(half + LB_ARROW_GAP + LB_ARROW_W), LB_ARROW_Y, LB_ARROW_W, LB_ARROW_H};
+    *next = (Rectangle){cx + (float)(half + LB_ARROW_GAP), LB_ARROW_Y, LB_ARROW_W, LB_ARROW_H};
+}
+
+/* Only where Left/Right change the game: not while a search is being typed, and not on the pages that offer
+ * to turn the online scores on. */
+static bool lb_arrows_shown(const AppState *app, const LbView *v, bool searching) {
+    return app->game_count > 0 && !searching && (v->mode == LV_LOCAL || v->mode == LV_ONLINE);
+}
+
+/* Was a click (or the touch that stands in for it) on an arrow just now? Left = -1, right = +1, else 0. */
+static int lb_arrow_click(const LbView *v) {
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        return 0;
+    Rectangle prev, next;
+    lb_arrow_rects(v, &prev, &next);
+    Vector2 m = GetMousePosition();
+    Rectangle grab_prev = {prev.x - LB_ARROW_GRAB, prev.y - LB_ARROW_GRAB, prev.width + 2 * LB_ARROW_GRAB,
+                           prev.height + 2 * LB_ARROW_GRAB};
+    Rectangle grab_next = {next.x - LB_ARROW_GRAB, next.y - LB_ARROW_GRAB, next.width + 2 * LB_ARROW_GRAB,
+                           next.height + 2 * LB_ARROW_GRAB};
+    if (CheckCollisionPointRec(m, grab_prev))
+        return -1;
+    return CheckCollisionPointRec(m, grab_next) ? 1 : 0;
+}
+
+static void draw_lb_arrow(Rectangle r, bool points_right, bool hot) {
+    float rd = round_for(r, 10.0f);
+    DrawRectangleRounded(r, rd, 8, Fade(ARC_COL_BG, hot ? 0.95f : 0.75f));
+    DrawRectangleRoundedLinesEx(r, rd, 8, 1.5f, hot ? Fade(ARC_COL_CYAN, 0.90f) : Fade(ARC_COL_DIM, 0.55f));
+    float cx = r.x + r.width / 2.0f, cy = r.y + r.height / 2.0f;
+    float dx = points_right
+                   ? 1.0f
+                   : -1.0f; /* the chevron: a point and two arms, drawn with lines so it needs no font */
+    Color c = hot ? ARC_COL_CYAN : ARC_COL_TEXT;
+    DrawLineEx((Vector2){cx - 5.0f * dx, cy - 11.0f}, (Vector2){cx + 6.0f * dx, cy}, 3.0f, c);
+    DrawLineEx((Vector2){cx + 6.0f * dx, cy}, (Vector2){cx - 5.0f * dx, cy + 11.0f}, 3.0f, c);
+}
+
+static void draw_lb_arrows(const LbView *v) {
+    Rectangle prev, next;
+    lb_arrow_rects(v, &prev, &next);
+    Vector2 m = GetMousePosition();
+    /* a computer's pointer lights the button it is over; a finger lights it while it is down on it */
+    bool live = arcade_touch_ui() ? IsMouseButtonDown(MOUSE_BUTTON_LEFT) : true;
+    draw_lb_arrow(prev, false, live && CheckCollisionPointRec(m, prev));
+    draw_lb_arrow(next, true, live && CheckCollisionPointRec(m, next));
+}
+
 static void draw_leaderboard_view(const AppState *app, const LbView *v, bool searching, const char *query,
                                   float t) {
     gfx_backdrop(t);
@@ -1031,6 +1096,8 @@ static void draw_leaderboard_view(const AppState *app, const LbView *v, bool sea
             draw_hint_row_centered(600, none, (int)ARC_ARRAY_LEN(none));
         return;
     }
+    if (lb_arrows_shown(app, v, searching))
+        draw_lb_arrows(v);
     if (v->sub[0] != '\0')
         gfx_text_center(v->sub, ARC_SCREEN_W / 2, 166, 17, ARC_COL_CYAN);
     if (v->mode == LV_ONLINE)
@@ -1113,6 +1180,10 @@ Screen screen_leaderboard(AppState *app) {
         bool refresh = false; /* ... even if the copy is fresh */
         ask_first = false;
         int scroll = 0; /* rows to scroll this frame */
+        /* Left/Right: the keys, the zones of the footer hint on a touch screen, or a click on the arrows */
+        int arrow = lb_arrows_shown(app, &g_lbv, searching) ? lb_arrow_click(&g_lbv) : 0;
+        bool game_next = arcade_key_pressed(KEY_RIGHT) || arrow > 0;
+        bool game_prev = arcade_key_pressed(KEY_LEFT) || arrow < 0;
         if (searching) {
             for (int c = arcade_text_char(); c != 0; c = arcade_text_char())
                 if (c >= 32 && c < 127 && c != '|' && qlen < LB_NAME_LEN - 1) {
@@ -1154,9 +1225,9 @@ Screen screen_leaderboard(AppState *app) {
         } else if (g_lbv.mode == LV_ONLINE) {
             if (arcade_key_pressed(KEY_ESCAPE) || arcade_key_pressed(KEY_ENTER))
                 return SCR_MENU;
-            if (app->game_count > 0 && (arcade_key_pressed(KEY_RIGHT) || arcade_key_pressed(KEY_LEFT))) {
+            if (app->game_count > 0 && (game_next || game_prev)) {
                 int n = app->game_count; /* tabs 1..n */
-                tab = arcade_key_pressed(KEY_RIGHT) ? tab % n + 1 : (tab + n - 2) % n + 1;
+                tab = game_next ? tab % n + 1 : (tab + n - 2) % n + 1;
                 board = 1;
                 rebuild = true;
                 ask = true;
@@ -1188,9 +1259,8 @@ Screen screen_leaderboard(AppState *app) {
         } else { /* LV_LOCAL */
             if (arcade_key_pressed(KEY_ESCAPE) || arcade_key_pressed(KEY_ENTER))
                 return SCR_MENU;
-            if (arcade_key_pressed(KEY_RIGHT) || arcade_key_pressed(KEY_LEFT)) {
-                int step =
-                    arcade_key_pressed(KEY_RIGHT) ? 1 : app->game_count; /* +1, or -1 modulo the tab count */
+            if (game_next || game_prev) {
+                int step = game_next ? 1 : app->game_count; /* +1, or -1 modulo the tab count */
                 tab = (tab + step) % (app->game_count + 1);
                 board = 0;       /* every game starts on "all boards" */
                 query[0] = '\0'; /* moving to another game ends a search */

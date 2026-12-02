@@ -19,10 +19,6 @@
 #define GG_VIEW_X ((ARC_SCREEN_W - GG_VIEW_SIZE) / 2)
 #define GG_VIEW_Y ((ARC_SCREEN_H - GG_VIEW_SIZE) / 2)
 
-/* Finishing ends the run and sends the score to the hub, so it needs two presses: the first one "arms" it for
- * this many steps (3 s), the second one inside that window confirms. A stray click does nothing. */
-#define GG_FINISH_CONFIRM_FRAMES 180
-
 /* ---- Clickable rectangles: ONE function per rectangle, used by drawing AND by clicking ----
  * (so what you see is exactly what you can click). Canvas rectangles are in 256x256 canvas pixels,
  * panel buttons are in screen pixels. */
@@ -34,7 +30,6 @@ typedef enum gritty_golf_PanelButton {
     GG_BTN_STAGES, /* open / close the stage select dialog (same as the L key)   */
     GG_BTN_RESTART,
     GG_BTN_ASSIST,
-    GG_BTN_SUBMIT, /* finish and send the score to the leaderboard (F key)       */
     GG_BTN_COUNT
 } gritty_golf_PanelButton;
 
@@ -54,8 +49,9 @@ typedef struct gritty_golf_State {
     Game game;           /* the engine's controller: level, ball, save data, screens (owns a heap Level) */
     unsigned seed;       /* kept for the contract; the engine has no randomness, so it never changes play */
     bool ready;          /* game.level is allocated: call gritty_golf_shutdown() exactly once            */
-    bool finished;       /* the player finished (ending screen + action, or confirmed submit)            */
-    int finish_armed;    /* steps left in which a second "finish" press confirms (0 = not armed)         */
+    bool finished;       /* the player left from the ending screen (every other way out is the loop's)    */
+    int sent_score;      /* the best score already handed to the hub (see gritty_golf_score_to_send)     */
+    char sent_path[560]; /* where sent_score is kept between runs ("" = in memory only)                  */
     bool mute_toggled;   /* set when M was pressed; the front-end reads and clears it                    */
     int frames;          /* steps taken                                                                  */
     int quiet_frames;    /* frames since the last typed key: debounces OS key repeat                     */
@@ -80,9 +76,15 @@ bool gritty_golf_is_over(const gritty_golf_State *s);
  * never below 0. Higher is better; it only grows when the player clears levels or improves a best. */
 int gritty_golf_score(const gritty_golf_State *s);
 
-/* What the submit button and the F key do: the first call arms, a second call within
- * GG_FINISH_CONFIRM_FRAMES steps finishes the run. */
-void gritty_golf_request_finish(gritty_golf_State *s);
+/* The score the hub should record when the player leaves NOW, whichever way they leave (Esc, a phone's Back,
+ * the ending screen): the profile's score when it is above the best one already handed over, else 0 (nothing
+ * new to record: a visit that cleared nothing and improved nothing leaves no row). The profile is saved by
+ * the engine as it grows, so this is the only thing that has to happen when the player goes. The hand-over is
+ * remembered in `<profile>.sent`, so a score is recorded once even if the app was killed before the player
+ * got back to the hub: it goes in at the next visit. */
+int gritty_golf_score_to_send(const gritty_golf_State *s);
+/* The hub took that score: remember it (in memory, and on disk when there is a profile). */
+void gritty_golf_mark_sent(gritty_golf_State *s);
 void gritty_golf_show_splash(gritty_golf_State *s); /* interactive runs only: the 1.8 s title card */
 
 #endif

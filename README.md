@@ -277,7 +277,7 @@ Detail setup per platform (paket MSYS2 di Windows, library dev di Linux) ada di 
 | ----------------------- | ---------------------------------------------- |
 | Up / Down atau W / S    | Memilih game di menu (mouse dan scroll juga bisa) |
 | Enter atau klik         | Memulai game yang dipilih                      |
-| L                       | Membuka leaderboard (Left / Right: ganti game, Up / Down: ganti papan skor game yang punya papan per mode/lagu, PgUp / PgDn atau roda mouse: gulir daftar, Tab: pindah antara tab Online dan skor lokal, R: segarkan tab Online, O: matikan skor online) |
+| L                       | Membuka leaderboard (Left / Right atau tombol panah `<` `>` di kiri dan kanan judul game, bisa diklik atau diketuk: ganti game, Up / Down: ganti papan skor game yang punya papan per mode/lagu, PgUp / PgDn atau roda mouse: gulir daftar, Tab: pindah antara tab Online dan skor lokal, R: segarkan tab Online, O: matikan skor online) |
 | N                       | Mengganti nama pemain                          |
 | B atau tombol kecil di kanan atas | Menukar latar belakang menu antara kota (Synthwave City) dan sandbox |
 | M                       | Membisukan lagu kota (di latar belakang kota) |

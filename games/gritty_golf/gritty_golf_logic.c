@@ -95,6 +95,18 @@ static void join_path(char *out, size_t cap, const char *dir, const char *file) 
     snprintf(out, cap, "%s%s%s", dir, (n > 0 && !slash) ? "/" : "", file);
 }
 
+/* The one number kept in `<profile>.sent`; anything else in the file (or no file) is "nothing sent yet". */
+static int read_sent_score(const char *path) {
+    int value = 0;
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+        return 0;
+    if (fscanf(f, "%d", &value) != 1 || value < 0)
+        value = 0;
+    fclose(f);
+    return value;
+}
+
 SaveResult gritty_golf_open_profile(gritty_golf_State *s, const char *player, const char *data_dir) {
     char path[512] = "";
     SaveData save;
@@ -127,6 +139,10 @@ SaveResult gritty_golf_open_profile(gritty_golf_State *s, const char *player, co
     s->frames = frames;
     s->quiet_frames = TYPED_QUIET_FRAMES;
     arc_strlcpy(s->save_path, path, sizeof(s->save_path));
+    if (path[0] != '\0') {
+        snprintf(s->sent_path, sizeof(s->sent_path), "%s.sent", path);
+        s->sent_score = read_sent_score(s->sent_path);
+    }
 
     int start = Save_FirstUncleared(&save); /* continue where the player stopped */
     if (start >= LEVEL_COUNT)
@@ -140,11 +156,23 @@ void gritty_golf_show_splash(gritty_golf_State *s) {
         s->game.screen = SCREEN_SPLASH;
 }
 
-void gritty_golf_request_finish(gritty_golf_State *s) {
-    if (s->finish_armed > 0)
-        s->finished = true; /* second press in time: confirmed */
-    else
-        s->finish_armed = GG_FINISH_CONFIRM_FRAMES;
+int gritty_golf_score_to_send(const gritty_golf_State *s) {
+    int score = gritty_golf_score(s);
+    return score > s->sent_score ? score : 0;
+}
+
+void gritty_golf_mark_sent(gritty_golf_State *s) {
+    int score = gritty_golf_score(s);
+    if (score <= s->sent_score)
+        return;
+    s->sent_score = score;
+    if (s->sent_path[0] == '\0')
+        return;
+    FILE *f = fopen(s->sent_path, "w");
+    if (f == NULL)
+        return; /* a score that cannot be remembered is sent again next time: better than lost */
+    fprintf(f, "%d\n", score);
+    fclose(f);
 }
 
 /* ================================================================== *
@@ -178,7 +206,7 @@ static int panel_button_at(float screen_x, float screen_y) {
 
 /* Fills `out` with what the engine should do this tick. Mirrors the upstream UI_PollInput (gg/ui.c), with
  * the keys arCade can deliver: Space/Enter/click = action, R = restart, L = stages, P = aim assist,
- * F = finish, M = mute. ESC never reaches the game: the arCade loop uses it to leave to the hub. */
+ * M = mute. ESC never reaches the game: the arCade loop uses it to leave to the hub. */
 static void translate_input(gritty_golf_State *s, const ArcadeInput *in, Input *out) {
     const Game *g = &s->game;
     char key = take_key(s, in);
@@ -189,8 +217,6 @@ static void translate_input(gritty_golf_State *s, const ArcadeInput *in, Input *
     Input_Clear(out);
     if (key == 'm')
         s->mute_toggled = true;
-    if (key == 'f' || btn == GG_BTN_SUBMIT)
-        gritty_golf_request_finish(s);
     if (key == 'p' || btn == GG_BTN_ASSIST)
         out->toggle_assist = true;
 
@@ -239,18 +265,16 @@ void gritty_golf_step(gritty_golf_State *s, const ArcadeInput *in, float dt) {
     Input cmd;
     translate_input(s, in, &cmd);
 
-    /* On the ending screen the upstream "play again" becomes "finish": the run is over and the score goes to
-     * the hub. The engine never sees this action, so it never restarts the campaign by itself. */
+    /* On the ending screen the upstream "play again" becomes "leave": the run is over and the player goes
+     * back to the hub. The engine never sees this action, so it never restarts the campaign by itself. */
     if (s->game.screen == SCREEN_ENDING) {
         if (cmd.action && s->game.tr.phase == TR_NONE)
-            s->finished = true; /* the ending screen is its own confirmation: no second press needed */
+            s->finished = true; /* the ending screen: the campaign is done, back to the hub */
         cmd.action = false;
     }
 
     Game_Tick(&s->game, &cmd);
     s->frames++;
-    if (s->finish_armed > 0)
-        s->finish_armed--;
 }
 
 bool gritty_golf_is_over(const gritty_golf_State *s) {

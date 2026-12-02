@@ -274,31 +274,10 @@ static void test_keys(void) {
 
     CHECK(!gritty_golf_is_over(&s));
     step_idle(&s, 10);
-    step_input(&s, press_key('f')); /* the first press only arms: finishing needs a confirmation */
-    CHECK(!gritty_golf_is_over(&s));
-    CHECK(s.finish_armed > 0);
+    step_input(&s, press_key('f')); /* there is no finish key any more: leaving is Esc, and it saves */
     step_idle(&s, 10);
     step_input(&s, press_key('f'));
-    CHECK(gritty_golf_is_over(&s));
-    gritty_golf_shutdown(&s);
-}
-
-static void test_finish_needs_a_confirmation(void) {
-    gritty_golf_State s;
-    gritty_golf_init(&s, 1);
-    gritty_golf_request_finish(&s);
     CHECK(!gritty_golf_is_over(&s));
-    CHECK_EQ_INT(s.finish_armed, GG_FINISH_CONFIRM_FRAMES);
-
-    step_idle(&s, GG_FINISH_CONFIRM_FRAMES); /* the arming runs out: a late second press only re-arms */
-    CHECK_EQ_INT(s.finish_armed, 0);
-    gritty_golf_request_finish(&s);
-    CHECK(!gritty_golf_is_over(&s));
-
-    step_idle(&s, GG_FINISH_CONFIRM_FRAMES - 1); /* still armed on the very last step of the window */
-    CHECK_EQ_INT(s.finish_armed, 1);
-    gritty_golf_request_finish(&s);
-    CHECK(gritty_golf_is_over(&s));
     gritty_golf_shutdown(&s);
 }
 
@@ -338,13 +317,11 @@ static void test_panel_buttons(void) {
     step_input(&s, click_screen(b.x + 5.0f, b.y + 5.0f));
     CHECK_EQ_INT(s.game.level_resets, resets + 1);
 
+    CHECK(!gritty_golf_is_over(&s)); /* no panel button ends the run: the old "finish" one is gone */
+    b = gritty_golf_rect_panel_button(GG_BTN_COUNT); /* where it used to be: now a click there is nothing */
+    step_input(&s, click_screen(b.x + 5.0f, b.y + 5.0f));
+    step_input(&s, click_screen(b.x + 5.0f, b.y + 5.0f));
     CHECK(!gritty_golf_is_over(&s));
-    b = gritty_golf_rect_panel_button(GG_BTN_SUBMIT);
-    step_input(&s, click_screen(b.x + 5.0f, b.y + 5.0f));
-    CHECK(!gritty_golf_is_over(&s)); /* one misclick must not end the run */
-    CHECK(s.finish_armed > 0);
-    step_input(&s, click_screen(b.x + 5.0f, b.y + 5.0f));
-    CHECK(gritty_golf_is_over(&s));
     gritty_golf_shutdown(&s);
 }
 
@@ -476,6 +453,115 @@ static void test_profile_roundtrip(void) {
     remove("./gritty_save_gg_adapter_test.dat.bad");
 }
 
+/* ---- the score that goes to the hub ------------------------------------------------------------------ */
+static void test_the_score_to_send_is_what_is_new(void) {
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), 0); /* nothing earned, nothing to record */
+
+    Save_RecordClear(&s.game.save, 0, 3, 10.0f);
+    int first = gritty_golf_score(&s);
+    CHECK(first > 0);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), first);
+    s.finished = true; /* however the player leaves, it is the same number */
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), first);
+    s.finished = false;
+
+    gritty_golf_mark_sent(&s);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s),
+                 0); /* recorded once: a visit that changes nothing adds no row */
+
+    Save_RecordClear(&s.game.save, 1, 2, 5.0f);
+    int second = gritty_golf_score(&s);
+    CHECK(second > first);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), second);
+    gritty_golf_mark_sent(&s);
+    CHECK_EQ_INT(s.sent_score, second);
+
+    Save_RecordClear(&s.game.save, 1, 1, 4.0f); /* a better best on a cleared level counts too */
+    CHECK(gritty_golf_score(&s) > second);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), gritty_golf_score(&s));
+
+    s.sent_score =
+        second + 5000; /* a lower score than one already handed over is not sent, and not remembered */
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), 0);
+    gritty_golf_mark_sent(&s);
+    CHECK_EQ_INT(s.sent_score, second + 5000);
+    gritty_golf_shutdown(&s);
+}
+
+static void test_what_was_handed_over_is_remembered_with_the_profile(void) {
+    const char *file = "./gritty_save_gg_adapter_sent.dat";
+    const char *sent = "./gritty_save_gg_adapter_sent.dat.sent";
+    remove(file);
+    remove(sent);
+
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Sent", "."), SAVE_NOT_FOUND);
+    CHECK_STR_EQ(s.sent_path, sent);
+    CHECK_EQ_INT(s.sent_score, 0);
+    CHECK(replay_level(&s, 0));
+    int score = gritty_golf_score(&s);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&s), score);
+    CHECK(!file_exists(sent)); /* nothing is remembered until the hub has taken the score */
+    gritty_golf_mark_sent(&s);
+    CHECK(file_exists(sent));
+    gritty_golf_shutdown(&s);
+
+    /* the next visit (or the next launch of the app): that score is known to be recorded */
+    gritty_golf_State again;
+    gritty_golf_init(&again, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "GG Adapter Sent", "."), SAVE_OK);
+    CHECK_EQ_INT(again.sent_score, score);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&again), 0);
+    CHECK(replay_level(&again, 1));
+    CHECK(gritty_golf_score_to_send(&again) > score); /* progress made since is not */
+    gritty_golf_shutdown(&again);                     /* the app was killed before the hub recorded it: ... */
+
+    gritty_golf_State later;
+    gritty_golf_init(&later, 3);
+    CHECK_EQ_INT(gritty_golf_open_profile(&later, "GG Adapter Sent", "."), SAVE_OK);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&later), gritty_golf_score(&later)); /* ... so it goes in now */
+    gritty_golf_shutdown(&later);
+
+    /* a profile from before this existed has progress and no note: that progress is recorded on the way out
+     */
+    remove(sent);
+    gritty_golf_State old;
+    gritty_golf_init(&old, 4);
+    CHECK_EQ_INT(gritty_golf_open_profile(&old, "GG Adapter Sent", "."), SAVE_OK);
+    CHECK_EQ_INT(old.sent_score, 0);
+    CHECK(gritty_golf_score_to_send(&old) > 0);
+    gritty_golf_shutdown(&old);
+
+    /* a note that is not a number, or is negative, is "nothing sent" */
+    FILE *f = fopen(sent, "w");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        fputs("garbage", f);
+        fclose(f);
+    }
+    gritty_golf_State junk;
+    gritty_golf_init(&junk, 5);
+    CHECK_EQ_INT(gritty_golf_open_profile(&junk, "GG Adapter Sent", "."), SAVE_OK);
+    CHECK_EQ_INT(junk.sent_score, 0);
+    gritty_golf_shutdown(&junk);
+    f = fopen(sent, "w");
+    if (f != NULL) {
+        fputs("-300\n", f);
+        fclose(f);
+    }
+    gritty_golf_State negative;
+    gritty_golf_init(&negative, 6);
+    CHECK_EQ_INT(gritty_golf_open_profile(&negative, "GG Adapter Sent", "."), SAVE_OK);
+    CHECK_EQ_INT(negative.sent_score, 0);
+    gritty_golf_shutdown(&negative);
+
+    remove(file);
+    remove(sent);
+}
+
 static void test_all_cleared_profile_starts_on_the_last_level(void) {
     const char *file = "./gritty_save_gg_adapter_done.dat";
     SaveData done;
@@ -499,9 +585,13 @@ static void test_in_memory_run_writes_no_file(void) {
     gritty_golf_init(&s, 1);
     CHECK(replay_level(&s, 0)); /* clearing a level autosaves; with no path that must not touch the disk */
     step_idle(&s, 120);         /* running seconds mark the save dirty: shutdown must not flush it either */
+    gritty_golf_mark_sent(&s);  /* the note of what was handed over has no place to go either */
+    CHECK(s.sent_score > 0 && s.sent_path[0] == '\0');
     gritty_golf_shutdown(&s);
     CHECK(!file_exists("gritty_save.dat"));
     CHECK(!file_exists("gritty_save_player.dat"));
+    CHECK(!file_exists("gritty_save_player.dat.sent"));
+    CHECK(!file_exists(".sent"));
 }
 
 /* ---- monkey ---------------------------------------------------------------------------------------- */
@@ -548,10 +638,12 @@ static void run_monkey(unsigned seed, int frames, bool keep_assist_off) {
         if (keep_assist_off)
             s.game.settings.aim_assist = false;
         if (gritty_golf_is_over(
-                &s)) { /* random clicks sometimes hit "submit" twice: resume to keep the run long */
+                &s)) { /* the ending screen is the one way out: carry on to keep the run long */
             finishes++;
             s.finished = false;
         }
+        int send = gritty_golf_score_to_send(&s); /* never negative, and only ever the profile's own score */
+        CHECK(send == 0 || send == gritty_golf_score(&s));
         const Ball *ball = &s.game.player.ball;
         CHECK(isfinite(ball->pos.x) && isfinite(ball->pos.y));
         CHECK(isfinite(ball->vel.x) && isfinite(ball->vel.y));
@@ -561,7 +653,7 @@ static void run_monkey(unsigned seed, int frames, bool keep_assist_off) {
         CHECK(gritty_golf_score(&s) >= 0);
     }
     CHECK_EQ_INT(s.frames, frames); /* every step ran: nothing stopped the run early */
-    printf("    (seed %u: level %d, score %d, \"finish\" confirmed %d times)\n", seed, s.game.level_idx,
+    printf("    (seed %u: level %d, score %d, the ending left %d times)\n", seed, s.game.level_idx,
            gritty_golf_score(&s), finishes);
     gritty_golf_shutdown(&s);
 }
@@ -640,13 +732,14 @@ int main(void) {
     RUN(test_click_on_canvas_is_action_but_panels_are_not);
     RUN(test_canvas_icons);
     RUN(test_keys);
-    RUN(test_finish_needs_a_confirmation);
     RUN(test_typed_key_repeat_is_debounced);
     RUN(test_panel_buttons);
     RUN(test_stage_select_dialog);
     RUN(test_replay_of_level_zero_scores);
     RUN(test_full_campaign_ends_with_the_action_button);
     RUN(test_profile_roundtrip);
+    RUN(test_the_score_to_send_is_what_is_new);
+    RUN(test_what_was_handed_over_is_remembered_with_the_profile);
     RUN(test_all_cleared_profile_starts_on_the_last_level);
     RUN(test_in_memory_run_writes_no_file);
     RUN(test_same_input_same_result);
