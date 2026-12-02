@@ -96,7 +96,8 @@ void backdrop_draw(float alpha); /* alpha < 1 dims the scene towards the hub's d
 /* City only. The menu hides and the player flies: the camera is theirs and the game's HUD is shown. */
 void backdrop_set_flying(bool flying);    /* false hands the camera back to the drone tour */
 void backdrop_fly(const ArcadeInput *in); /* one step with the player's input, instead of backdrop_update */
-void backdrop_pause_audio(bool paused);   /* silence the city's soundtrack while another game plays */
+void backdrop_touch_controls(void);     /* touch screen: the controls the city is flown with (every frame) */
+void backdrop_pause_audio(bool paused); /* silence the city's soundtrack while another game plays */
 void backdrop_toggle_mute(void);
 bool backdrop_city_touring(void);    /* the drone has the camera (smoke test) */
 bool backdrop_city_grabbed(void);    /* the mouse is grabbed (pointer lock) */

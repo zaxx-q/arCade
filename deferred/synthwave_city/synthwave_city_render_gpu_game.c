@@ -71,9 +71,12 @@ static void scene_size(const SwcQuality *q, int *w, int *h) {
                             G.scale.scale, w, h);
 }
 
+/* The renderer needs OpenGL 3.3 (a computer) or OpenGL ES 3.0 (Android): HDR float targets, multisampled
+ * renderbuffers, instancing and vertex arrays are all core in both. raylib's OpenGL 2.1 and ES 2.0 builds
+ * have none of that and use the CPU renderer. */
 bool swc_gpu_available(void) {
     int v = rlGetVersion();
-    return v == RL_OPENGL_33 || v == RL_OPENGL_43;
+    return v == RL_OPENGL_33 || v == RL_OPENGL_43 || v == RL_OPENGL_ES_30;
 }
 
 bool swc_gpu_init(void) {
@@ -161,6 +164,10 @@ void swc_gpu_note_frame(double seconds) {
 
 double swc_gpu_render_scale(void) {
     return G.scale.scale;
+}
+
+void swc_gpu_set_urgent(bool on) {
+    swc_adaptive_set_urgent(&G.scale, on);
 }
 
 int swc_gpu_msaa_samples(void) {
@@ -355,8 +362,7 @@ void swc_render_scene_gpu(const synthwave_city_State *s, double time_s) {
         swc_sky_set_detail(q->tier != SWC_TIER_LOW);
     }
     if (G.interactive && G.real_dt > 0.0) {
-        double real = G.real_dt > 0.1 ? 0.1 : G.real_dt;
-        swc_adaptive_update(&G.scale, real * 1000.0, real);
+        swc_adaptive_update(&G.scale, G.real_dt * 1000.0, G.real_dt); /* (it caps a hitch itself) */
     }
     int w, h;
     scene_size(q, &w, &h);

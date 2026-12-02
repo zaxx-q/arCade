@@ -101,6 +101,11 @@ void backdrop_fly(const ArcadeInput *in) {
         swc_session_update(in, ARC_DT);
 }
 
+void backdrop_touch_controls(void) {
+    if (g_mode == BACKDROP_CITY)
+        swc_session_touch_controls();
+}
+
 void backdrop_pause_audio(bool paused) {
     swc_session_pause_audio(paused || g_mode != BACKDROP_CITY);
 }

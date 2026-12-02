@@ -25,6 +25,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       full: ${{ steps.diff.outputs.full }}
+      android: ${{ steps.diff.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,16 +39,22 @@ jobs:
         run: |
           code=true
           full=false
+          android=false
           if [ "$EVENT" = "pull_request" ]; then
             files="$(git diff --name-only "$BASE"...HEAD)"
             # documentation-only changes skip the build lanes
             if ! printf '%s\n' "$files" | grep -Eqv '^(docs/|LICENSE|THIRD_PARTY|\.vscode/|\.editorconfig$|.*\.md$)'; then code=false; fi
             if printf '%s' "$LABELS" | grep -q 'full-ci'; then full=true; fi
+            # the Android build compiles all the C code, so it runs when any of it (or its packaging) changes
+            if printf '%s\n' "$files" | grep -Eq '^(android/|app/|core/|cmake/|games/|deferred/|assets/|CMakeLists\.txt|CMakePresets\.json|tools/(build_apk|verify_apk|android_sdk|check_es3|update_ca_bundle)\.sh|tools/tests/test_online_tls\.sh|\.github/workflows/(android|ci)\.yml)'; then android=true; fi
           else
             full="$FULL_INPUT"
           fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "full=$full" >> "$GITHUB_OUTPUT"
+          {
+            echo "code=$code"
+            echo "full=$full"
+            echo "android=$android"
+          } >> "$GITHUB_OUTPUT"
 
   pr-title:
     name: pr-title
@@ -71,10 +78,49 @@ jobs:
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
 
+  # Required when Android/C/CMake/asset files change (skipped otherwise, which `ci-ok` allows).
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/android.yml
+
+  # Required with `android`. The Synthwave City GPU renderer runs on OpenGL ES 3.0 on a phone; this builds arCade
+  # against raylib's ES 3.0 backend and runs it on Mesa, so every shader is compiled by a real ES 3.0 driver
+  # without the NDK (tools/check_es3.sh). It runs when the Android job does: the same C code is involved.
+  gles3:
+    name: gles3
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri xvfb
+      - name: Synthwave City on OpenGL ES 3.0
+        run: bash tools/check_es3.sh
+
+  # Required with `android`. The Android build talks HTTPS through libcurl + mbedTLS and the certificates compiled
+  # into the program. This builds that same stack on Linux and tries it against a throw-away HTTPS server on
+  # localhost: a trusted certificate is accepted, an unknown CA and a wrong name are refused and nothing is sent
+  # (tools/tests/test_online_tls.sh). It runs when the Android job does.
+  online-tls:
+    name: online-tls
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Online leaderboard TLS (mbedTLS), local server
+        run: bash tools/tests/test_online_tls.sh
+
   ci-ok:
     name: CI OK
     if: always()
-    needs: [pr-title, checks]
+    needs: [pr-title, checks, android, gles3, online-tls]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed (or were legitimately skipped)

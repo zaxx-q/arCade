@@ -119,6 +119,8 @@ static GameResult play(const GameContext *ctx) {
                                        "Then look at your tower and",
                                        "click to continue."};
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(
+        TOUCH_SCHEME_POINTER); /* any tap drops the block: no stick or buttons over the field */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

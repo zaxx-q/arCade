@@ -41,6 +41,7 @@ typedef struct synthwave_city_State {
     bool touched;       /* the camera brushed a building this step */
     /* The pointer, for drag looks and double clicks. */
     float prev_aim_x, prev_aim_y;
+    float prev_aim2_x, prev_aim2_y; /* the second finger, last frame */
     bool prev_look;
     bool prev_aim_valid; /* prev_aim_* come from the previous frame (not from before a grab or a release) */
     bool pointer_locked; /* set by the front-end: it hides and captures the cursor, so the mouse looks */
@@ -51,6 +52,11 @@ typedef struct synthwave_city_State {
     double tap_start, last_tap_end;
     float tap_x, tap_y, last_tap_x, last_tap_y;
     bool tour_look; /* the controls were last mapped for the tour (a drag pans) */
+    /* Fingers (ArcadeInput.touches > 0): the pointer is in the design canvas's units, not window pixels, and
+     * the gestures are those of the web version's touch screen. */
+    bool finger_mode;  /* the pointer in use is a finger (set by a finger, cleared by a mouse press) */
+    int prev_touches;  /* fingers that were the pointer last frame */
+    double prev_pinch; /* distance between the first two fingers last frame, 0 for fewer than two */
 } synthwave_city_State;
 
 void synthwave_city_init(synthwave_city_State *s, unsigned seed);
@@ -78,6 +84,10 @@ double swc_beat_phase(const synthwave_city_State *s);
 double swc_beat_pulse(const synthwave_city_State *s);
 /* Loop fraction 0..1 the traffic uses. */
 double swc_loop_fraction(const synthwave_city_State *s);
+
+/* Back to the drone tour from free flight (what the B key and the touch screen's button do); does nothing
+ * while the drone already flies. */
+void swc_back_to_tour(synthwave_city_State *s);
 
 /* Teleports to viewpoint n (0..5) and switches to free flight. */
 void swc_goto_view(synthwave_city_State *s, int n);

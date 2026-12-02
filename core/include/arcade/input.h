@@ -17,6 +17,10 @@ typedef struct ArcadeInput {
     bool action, action_pressed;                                /* Space / Enter              */
     bool left_pressed, right_pressed, up_pressed, down_pressed; /* one-shot direction presses */
     int wheel;                                                  /* mouse wheel steps          */
+    /* Fingers (Android, TOUCH_SCHEME_FINGERS): how many fingers are the pointer, and where the second one is
+     * (aim_x / aim_y is the first). 0 on a computer and under every other scheme's idle hands. */
+    int touches;
+    float aim2_x, aim2_y;
     int typed; /* last printable ASCII key typed this frame, 0 = none */
 } ArcadeInput;
 

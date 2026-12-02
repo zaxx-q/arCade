@@ -5,6 +5,7 @@ Semuanya di-build dengan **CMake + compiler C**. raylib diunduh dan dibangun oto
 ## Struktur repository
 
 ```
+android/     Manifest, ikon, dan resource APK Android (panduan: ANDROID.md)
 app/         Executable hub: main loop, menu, layar leaderboard, smoke runner
 assets/      Font, suara, tekstur, dan beatmap (lagu); dikompilasi ke dalam executable (cmake/ArcadeAssets.cmake)
 cmake/       Konfigurasi build, raylib FetchContent, warning, toolchain
@@ -53,6 +54,8 @@ CMake harus **versi 3.25 atau lebih baru** (untuk preset). cmake dari apt di Ubu
 ### Leaderboard online (opsional)
 
 Opsi CMake `ARCADE_ONLINE`: `AUTO` (bawaan: dipakai kalau libcurl ditemukan), `ON` (wajib ada), atau `OFF`. `ARCADE_ONLINE_BUNDLE_CURL=ON` (dipakai rilis; `OFF` bawaannya, dan `ARCADE_ONLINE=OFF` selalu menang) membangun libcurl dari source (`cmake/ArcadeCurl.cmake`, versi dan hash terpasang di sana) dan menautkannya statis, sehingga program tidak butuh libcurl saat berjalan; bila tidak bisa, configure berhenti dengan galat, tidak diam-diam tanpa tab Online. Di Linux program mencari file sertifikat CA saat berjalan (`$SSL_CERT_FILE`, lalu lokasi umum distro; `app/net_curl.c`), jadi `SSL_CERT_FILE=/path/ca.pem` berguna untuk menguji server HTTPS lokal dengan CA buatan sendiri. Alamat server bawaan ada di `ARCADE_ONLINE_URL` (`-DARCADE_ONLINE_URL=https://...`) dan bisa diganti saat dijalankan dengan variabel lingkungan `ARCADE_ONLINE_URL`. Hanya `https://` yang diterima, kecuali `http://localhost` atau `http://127.0.0.1` untuk server di komputer yang sama.
+
+`ARCADE_CURL_TLS` (`AUTO`, `OPENSSL`, `SCHANNEL`, `MBEDTLS`) memilih library TLS libcurl bawaan: `AUTO` = Schannel di Windows, mbedTLS di Android, OpenSSL di tempat lain. `MBEDTLS` juga jalan di Linux (tanpa paket sistem, hanya CMake); dengan itu jalur Android dicoba tanpa HP: `bash tools/tests/test_online_tls.sh` membangunnya dan mencobanya terhadap server HTTPS lokal dengan sertifikat buatan sendiri (CA yang diberikan diterima; CA tak dikenal dan nama yang salah ditolak tanpa mengirim apa pun). Pada jalur ini daftar sertifikat tepercaya ikut di dalam program (`assets/certs/cacert.pem`, dibuat ulang dengan `bash tools/update_ca_bundle.sh`), dan `$SSL_CERT_FILE` menggantikannya.
 
 Alat bantu `arcade_online_probe` menjalankan kode klien yang asli terhadap server yang asli dan melaporkan tiap langkah (butuh jaringan, jadi bukan bagian dari `ctest`):
 

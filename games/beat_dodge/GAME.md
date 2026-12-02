@@ -41,7 +41,8 @@ Kodenya dibagi enam bagian. `beat_dodge_logic.c` berisi aturan Beat Dodge, forma
 **Kalau cuma punya 1 menit:** semua posisi dan tabrakan dihitung dari `bd_run_arrival()`. Jangan menghitung dari jumlah frame atau kecepatan piksel; kalau tidak, musik dan rintangan tidak sinkron lagi.
 
 ## Kontrol
-- Saat main: Left/Right (atau A/D) pindah satu lane. Tombol `1` sampai `4` (maksimal sebanyak jumlah lane di chart, bisa sampai `5`) langsung loncat ke lane itu. Kamu punya 3 nyawa.
+- Saat main: Left/Right (atau A/D) pindah satu lane. Tombol `1` sampai `4` (maksimal sebanyak jumlah lane di chart, bisa sampai `5`) langsung loncat ke lane itu. **Ketuk (atau klik) sebuah lane** juga langsung meloncat ke sana, sama seperti tombol angka: lane yang dipilih adalah lane terdekat dari titik sentuh, jadi jari boleh menyentuh di mana saja pada layar. Jari yang digeser ke lane lain ikut pindah, tetapi jari yang hanya diam di satu lane tidak mengunci pemain (tombol panah tetap bisa dipakai). Kamu punya 3 nyawa.
+- Di layar sentuh (Android) kontrol bawaan (stik di kiri, tombol aksi di kanan) diganti **dua tombol panah besar di dua sisi layar**: kiri untuk pindah satu lane ke kiri, kanan untuk ke kanan (ketukan = satu langkah; dua jempol sekaligus tidak menghilangkan ketukan). Layar pilih lagu hanya berisi ketukan, jadi stik dan tombol aksi dihilangkan dan hanya tombol kembali yang tersisa di pojok kiri bawah. Roda mouse dan Up/Down tidak ada di HP, jadi dua tombol panah atas/bawah di atas daftar (hanya muncul bila daftar lebih panjang daripada delapan baris yang muat) menggeser lagu terpilih satu per satu.
 - Layar pilih lagu: Up/Down (atau W/S) memilih lagu, Left/Right memilih kesulitan, Enter atau Space mulai, Esc kembali ke hub. Mouse: klik lagu atau kesulitan, klik PLAY, roda mouse menggulir lagu. **Dua tombol besar di atas panel lagu, DODGE dan CATCH, mengganti mode**: klik salah satunya, atau tekan **M**. Tombol yang aktif berbingkai tebal dengan titik terisi, dan pilihan mode diingat sampai game ditutup. Lagu dan kesulitan tetap sama waktu mode berganti (normal dodge menjadi normal catch). Menu hanya menawarkan chart dari mode yang aktif. Kartu kesulitan menampilkan jumlah **objek** (bukan bead) dan kata "ribbon".
 
 ## Aturan dan skor
@@ -79,7 +80,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 2. Kalau ada musik: `bd_ui_music_time()` memberi posisi lagu, lalu `beat_dodge_sync(s, waktu_musik)` supaya `time` mengikuti jam audio. Fungsi ini **hanya** menimpa `time` kalau selisihnya lebih dari 0,15 detik, supaya selisih kecil tidak membuat tampilan bergetar. Posisi lagu baru dipakai setelah musik berjalan lebih dari 0,5 detik.
 3. `beat_dodge_step(s, &in, ARC_DT)`. Urutan di dalamnya:
    1. Kalau `over` sudah `true`, langsung keluar.
-   2. `bd_run_tick()`: `time += dt`, nomor ketukan (`beat_event` menyala satu frame kalau ketukan baru dimulai), kedip merah berkurang, lane digeser (Left/Right, tombol angka), dan `last_in_lane[]` diperbarui.
+   2. `bd_run_tick()`: `time += dt`, nomor ketukan (`beat_event` menyala satu frame kalau ketukan baru dimulai), kedip merah berkurang, lane digeser (Left/Right, tombol angka, ketukan pada lane lewat `bd_lane_at`), dan `last_in_lane[]` diperbarui.
    3. `close_flash` berkurang.
    4. **Loop `while`** menilai semua bead yang kini sampai di garis (`time >= bd_run_arrival(next_hit)`). Kenapa `while` dan bukan `if`: kalau `time` melompat karena sinkronisasi audio, bisa ada lebih dari satu bead yang harus dinilai sekaligus. Step kosong (`-1`) hanya dilewati. `judge_bead()` menilai satu bead: kalau ia memulai objek baru, `obj_hit` direset dan `obj_close` dihitung (`is_close_call`); kena atau tidak; kalau ini bead terakhir objek yang tidak kena, objek itu dihitung dan poinnya diberikan.
    5. Kalau belum game over dan `time >= end_time`: `won = true`, `over = true`, dan bonus 50 per nyawa ditambahkan.
@@ -552,7 +553,7 @@ Istilah tambahan untuk mode Catch (bead, ribbon, objek, lane, lead sama dengan m
 | `beat_dodge_logic.[ch]`, `beat_dodge_ui.h`, `beat_dodge_game.c`, `beat_dodge_convert.[ch]` | dipakai bersama: format lagu, `bd_Run`, `bd_catch_tolerance`, `bd_chart_playable`, menu dan tombol mode, musik, penggambaran lapangan, pembuat chart catch | lihat bagian Beat Dodge di atas |
 
 ### Kontrol
-- Sama dengan mode Dodge: Left/Right (atau A/D) pindah satu lane, tombol `1` sampai `4` loncat ke lane itu. Di layar pilih lagu, tombol **M** atau klik tombol **CATCH** / **DODGE** mengganti mode.
+- Sama dengan mode Dodge: Left/Right (atau A/D) pindah satu lane, tombol `1` sampai `4` atau ketukan pada sebuah lane loncat ke lane itu, dan di layar sentuh ada dua tombol panah besar di dua sisi layar. Di layar pilih lagu, tombol **M** atau klik tombol **CATCH** / **DODGE** mengganti mode.
 
 ### Aturan dan skor
 Setiap bead dinilai **tepat saat ia sampai di garis**. Tidak ada jendela waktu: yang dihitung hanya lane pemain pada saat itu.

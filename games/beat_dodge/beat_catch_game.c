@@ -57,6 +57,7 @@ GameResult bd_ui_play_catch(const GameContext *ctx, const bd_Song *song, int cha
         oops = gfx_make_tone(160.0f, 0.12f, 0.35f);
 
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT); /* two big buttons, and a tap on a lane jumps there */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

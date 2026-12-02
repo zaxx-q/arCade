@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "arcade/assets.h"
 #include "arcade/str.h"
 #include "arcade/version.h"
 #include "net.h"
@@ -65,6 +66,27 @@ static void find_ca_bundle(void) {
 }
 #endif
 
+#ifdef ARCADE_CURL_EMBEDDED_CA
+/* The other way (Android, with mbedTLS built into the program): a phone keeps its trusted certificates where
+ * an app may not read them, so the list of Mozilla's root certificates travels inside the program
+ * (assets/certs/cacert.pem, tools/update_ca_bundle.sh) and is handed to libcurl from memory, as a blob. A
+ * file named by $SSL_CERT_FILE replaces it (the OpenSSL convention; it is how the local-server test supplies
+ * its own certificate). If there is none, https requests fail like an unreachable server does ("offline"):
+ * they are never sent without checking the server's certificate. */
+static ArcAsset g_ca; /* alive from net_open to net_close: libcurl reads it without copying */
+
+static void load_ca_bundle(void) {
+    const char *env = getenv("SSL_CERT_FILE");
+    if (env != NULL && env[0] != '\0')
+        g_ca = arc_asset_read_file(env);
+    if (g_ca.data == NULL)
+        g_ca = arc_asset_load(NULL, "certs/cacert.pem");
+    if (g_ca.data == NULL || g_ca.size == 0)
+        fprintf(stderr, "online: no file of trusted certificates found, so the online leaderboard cannot "
+                        "connect\n");
+}
+#endif
+
 /* libcurl hands the answer over in pieces. An answer bigger than ours is not an answer of this server:
  * returning 0 aborts the transfer, which comes out as "no answer" (status 0). */
 static size_t on_data(char *chunk, size_t size, size_t count, void *unused) {
@@ -102,6 +124,10 @@ bool net_open(const char *base_url) {
     if (g_tls)
         find_ca_bundle();
 #endif
+#ifdef ARCADE_CURL_EMBEDDED_CA
+    if (g_tls)
+        load_ca_bundle();
+#endif
     return true;
 }
 
@@ -123,6 +149,9 @@ void net_close(void) {
     curl_multi_cleanup(g_multi);
     g_multi = NULL;
     curl_global_cleanup();
+#ifdef ARCADE_CURL_EMBEDDED_CA
+    arc_asset_release(&g_ca); /* after the last request: libcurl no longer reads it */
+#endif
 }
 
 /* Only the protocol of the address is allowed, whatever the server answers. */
@@ -167,6 +196,16 @@ static bool net_start(void *ctx, const char *method, const char *path, const cha
 #ifdef ARCADE_CURL_NEEDS_CA_BUNDLE
     if (g_tls && g_ca_file[0] != '\0')
         curl_easy_setopt(g_easy, CURLOPT_CAINFO, g_ca_file);
+#endif
+#ifdef ARCADE_CURL_EMBEDDED_CA
+    if (g_tls && g_ca.data != NULL && g_ca.size > 0) {
+        struct curl_blob blob;
+        blob.data =
+            (void *)g_ca.data; /* libcurl does not write to it (CURL_BLOB_NOCOPY: it is read in place) */
+        blob.len = g_ca.size;
+        blob.flags = CURL_BLOB_NOCOPY;
+        curl_easy_setopt(g_easy, CURLOPT_CAINFO_BLOB, &blob);
+    }
 #endif
 #ifdef CURLSSLOPT_REVOKE_BEST_EFFORT
     /* Schannel (Windows) refuses a connection when it cannot reach the server that says whether the

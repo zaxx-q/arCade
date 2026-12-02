@@ -14,6 +14,8 @@
 #include "app.h"
 #include "online.h"
 #include "arcade/gfx.h"
+#include "arcade/hubfly.h"
+#include "arcade/listdrag.h"
 #include "arcade/str.h"
 #include "arcade/version.h"
 
@@ -36,7 +38,14 @@
 typedef struct Hint {
     const char *key;  /* drawn on a keycap */
     const char *what; /* what the key does */
+    int tap;          /* the key a tap on this hint presses on a touch screen (0 = not tappable) */
+    int tap2;         /* a hint of two keys ("Left/Right"): a tap on its right half presses this one */
 } Hint;
+
+/* "Esc" on a computer; on a phone the same key is the back button of the system. */
+static const char *esc_label(void) {
+    return arcade_touch_ui() ? "Back" : "Esc";
+}
 
 /* raylib wants a corner "roundness" (0..1 of half the short side); this turns a radius in pixels into that.
  */
@@ -59,10 +68,27 @@ static int hint_row_width(const Hint *hints, int n) {
     return w;
 }
 
+/* On a touch screen a hint is also a button. The tap zone is much bigger than the keycap (a thumb is not a
+ * mouse pointer): half a gap to each side and 64 px high. */
+static void add_hint_zones(const Hint *h, int x, int y, int w) {
+    if (h->tap == 0)
+        return;
+    Rectangle z = {(float)(x - HINT_GAP / 2), (float)(y - 20), (float)(w + HINT_GAP), 64.0f};
+    if (h->tap2 == 0) {
+        arcade_touch_key_zone(z, h->tap);
+        return;
+    }
+    z.width /= 2.0f;
+    arcade_touch_key_zone(z, h->tap);
+    z.x += z.width;
+    arcade_touch_key_zone(z, h->tap2);
+}
+
 /* A row of footer hints: each is a small keycap plus what the key does. */
 static void draw_hint_row(int x, int y, const Hint *hints, int n) {
     for (int i = 0; i < n; i++) {
         int kw = gfx_text_width(hints[i].key, HINT_KEY_SIZE) + 14;
+        add_hint_zones(&hints[i], x, y, kw + 8 + gfx_text_width(hints[i].what, HINT_SIZE));
         Rectangle cap = {(float)x, (float)y, (float)kw, 24.0f};
         DrawRectangleRounded(cap, round_for(cap, 6.0f), 6, Fade(ARC_COL_PANEL, 0.95f));
         DrawRectangleRoundedLinesEx(cap, round_for(cap, 6.0f), 6, 1.0f, Fade(ARC_COL_DIM, 0.60f));
@@ -141,24 +167,29 @@ static void copy_trimmed(char *dst, size_t cap, const char *src) {
     dst[n] = '\0';
 }
 
+/* With the on-screen keyboard open (it covers the bottom half) the panel moves up out of its way. */
+#define NAME_OSK_SHIFT (-150)
+
 static void draw_name_view(const AppState *app, const char *buf, float nudge, float t) {
     const bool required = app->player[0] == '\0'; /* no name yet: an empty line cannot be accepted */
+    const int dy = arcade_osk_is_open() ? NAME_OSK_SHIFT : 0;
     gfx_backdrop(t);
     backdrop_draw(0.55f);
     draw_title("a collection of small, strange games");
-    draw_panel((Rectangle){390, 290, 500, 150}, 0.92f);
-    gfx_text_center("Enter your name", ARC_SCREEN_W / 2, 310, 26, ARC_COL_TEXT);
+    draw_panel((Rectangle){390, (float)(290 + dy), 500, 150}, 0.92f);
+    gfx_text_center("Enter your name", ARC_SCREEN_W / 2, 310 + dy, 26, ARC_COL_TEXT);
     char shown[LB_NAME_LEN + 2];
     snprintf(shown, sizeof(shown), "%s%s", buf, ((int)(t * 2.0f) & 1) ? "_" : " ");
-    gfx_text_center(shown, ARC_SCREEN_W / 2, 352, 34, ARC_COL_YELLOW);
+    gfx_text_center(shown, ARC_SCREEN_W / 2, 352 + dy, 34, ARC_COL_YELLOW);
     if (required)
-        gfx_text_center("type a name to continue", ARC_SCREEN_W / 2, 398, 15,
+        gfx_text_center("type a name to continue", ARC_SCREEN_W / 2, 398 + dy, 15,
                         nudge > 0.0f ? ARC_COL_RED : ARC_COL_DIM);
     else
-        gfx_text_center(TextFormat("empty keeps \"%s\"", app->player), ARC_SCREEN_W / 2, 398, 15,
+        gfx_text_center(TextFormat("empty keeps \"%s\"", app->player), ARC_SCREEN_W / 2, 398 + dy, 15,
                         ARC_COL_DIM);
-    if (!required || has_visible_char(buf)) { /* Enter only shows as a key once it would do something */
-        const Hint hint[] = {{"Enter", "continue"}};
+    /* Enter only shows as a key once it would do something; the on-screen keyboard has its own Enter */
+    if (!arcade_osk_is_open() && (!required || has_visible_char(buf))) {
+        const Hint hint[] = {{"Enter", "continue", KEY_ENTER, 0}};
         draw_hint_row_centered(ARC_SCREEN_H - 38, hint, 1);
     }
 }
@@ -169,19 +200,20 @@ Screen screen_name(AppState *app) {
     float t = 0.0f;
     float nudge = 0.0f; /* seconds left of the red "type a name" line after Enter on an empty line */
     arcade_flush_input();
+    arcade_osk_open(true); /* a touch screen has no keyboard (the next screen's flush closes it again) */
     while (!arcade_quit_requested()) {
         online_tick(app);
         t += ARC_DT;
         if (nudge > 0.0f)
             nudge -= ARC_DT;
-        for (int c = GetCharPressed(); c != 0; c = GetCharPressed())
+        for (int c = arcade_text_char(); c != 0; c = arcade_text_char())
             if (c >= 32 && c < 127 && c != '|' && len < LB_NAME_LEN - 1) {
                 buf[len++] = (char)c;
                 buf[len] = '\0';
             }
-        if (IsKeyPressed(KEY_BACKSPACE) && len > 0)
+        if (arcade_key_pressed(KEY_BACKSPACE) && len > 0)
             buf[--len] = '\0';
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        if (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_KP_ENTER)) {
             if (has_visible_char(buf)) {
                 copy_trimmed(app->player, sizeof(app->player), buf);
                 return SCR_MENU;
@@ -299,8 +331,9 @@ static void draw_scrollbar(const AppState *app, int first, int panel_bottom) {
     int top = LIST_Y + LIST_PAD, h = panel_bottom - LIST_PAD - top;
     int thumb_h = arc_maxi(h * MENU_VISIBLE / app->game_count, 18);
     int thumb_y = top + (h - thumb_h) * first / arc_maxi(app->game_count - MENU_VISIBLE, 1);
-    DrawRectangle(LIST_X + LIST_W - 10, top, 2, h, Fade(ARC_COL_DIM, 0.15f));
-    DrawRectangle(LIST_X + LIST_W - 10, thumb_y, 2, thumb_h, Fade(ARC_COL_DIM, 0.70f));
+    int w = arcade_touch_ui() ? 4 : 2; /* a finger can see a fatter one */
+    DrawRectangle(LIST_X + LIST_W - 12, top, w, h, Fade(ARC_COL_DIM, 0.15f));
+    DrawRectangle(LIST_X + LIST_W - 12, thumb_y, w, thumb_h, Fade(ARC_COL_DIM, 0.70f));
 }
 
 static void draw_menu_view(const AppState *app, int first, float t) {
@@ -327,6 +360,8 @@ static void draw_menu_view(const AppState *app, int first, float t) {
         if (app->game_count > MENU_VISIBLE)
             draw_scrollbar(app, first, panel_bottom);
 
+        if (arcade_touch_ui() && app->game_count > MENU_VISIBLE && app->archive_toast <= 0.0f)
+            gfx_text("drag the list to scroll", LIST_X + 8, panel_bottom + 12, 15, ARC_COL_DIM);
         if (app->archive_toast > 0.0f) { /* the reward for filling the vault: says what just happened */
             float a = arc_minf(1.0f, app->archive_toast / 0.8f);
             const char *msg = TextFormat("archive open: %d more games", app->deferred_count);
@@ -343,17 +378,27 @@ static void draw_menu_view(const AppState *app, int first, float t) {
     /* what a click on the background does: it flies the city, or it paints the sand toy */
     bool city = backdrop_mode() == BACKDROP_CITY;
     const char *toy = city ? "click the background to fly" : "left mouse: sand    right mouse: water";
-    int toy_w = gfx_text_width(toy, 15) + 28;
-    Rectangle pill = {(float)(ARC_SCREEN_W - MARGIN - toy_w), (float)ARC_SCREEN_H - 84.0f, (float)toy_w,
-                      32.0f};
-    DrawRectangleRounded(pill, round_for(pill, 16.0f), 8, Fade(ARC_COL_BG, 0.88f));
-    gfx_text_right(toy, ARC_SCREEN_W - MARGIN - 14, ARC_SCREEN_H - 78, 15, ARC_COL_DIM);
+    if (arcade_touch_ui()) /* a finger flies the city and pours sand; there is no right button for water */
+        toy = city ? "tap the background to fly" : "drag a finger to pour sand";
+    if (toy[0] != '\0') {
+        int toy_w = gfx_text_width(toy, 15) + 28;
+        Rectangle pill = {(float)(ARC_SCREEN_W - MARGIN - toy_w), (float)ARC_SCREEN_H - 84.0f, (float)toy_w,
+                          32.0f};
+        DrawRectangleRounded(pill, round_for(pill, 16.0f), 8, Fade(ARC_COL_BG, 0.88f));
+        gfx_text_right(toy, ARC_SCREEN_W - MARGIN - 14, ARC_SCREEN_H - 78, 15, ARC_COL_DIM);
+    }
 
-    Hint hints[6] = {{"Up/Down", "choose"}, {"Enter", "play"}, {"L", "leaderboard"}, {"N", "change name"}};
-    int hint_n = 4;
+    Hint hints[6];
+    int hint_n = 0;
+    if (!arcade_touch_ui()) { /* a finger taps a row: no cursor to move */
+        hints[hint_n++] = (Hint){"Up/Down", "choose", 0, 0};
+        hints[hint_n++] = (Hint){"Enter", "play", 0, 0};
+    }
+    hints[hint_n++] = (Hint){"L", "leaderboard", KEY_L, 0};
+    hints[hint_n++] = (Hint){"N", "change name", KEY_N, 0};
     if (city) /* the city has a soundtrack to silence */
-        hints[hint_n++] = (Hint){"M", "mute music"};
-    hints[hint_n++] = (Hint){"Esc", "quit"};
+        hints[hint_n++] = (Hint){"M", "mute music", KEY_M, 0};
+    hints[hint_n++] = (Hint){esc_label(), "quit", KEY_ESCAPE, 0};
     draw_hint_row(MARGIN, ARC_SCREEN_H - 38, hints, hint_n);
     gfx_text_right("v" ARCADE_VERSION_STRING, ARC_SCREEN_W - MARGIN, ARC_SCREEN_H - 35, 14, ARC_COL_DIM);
 }
@@ -373,45 +418,48 @@ static int row_at(const AppState *app, int first, Vector2 m) {
 Screen screen_menu(AppState *app) {
     int first = first_for(app, 0);
     float t = 0.0f;
-    bool flying = false;     /* the menu is hidden and the player flies the city behind it */
-    bool click_held = false; /* the click that hid the menu is still down, and has not moved yet */
-    Vector2 click_at = {0.0f, 0.0f};
+    HubFly fly; /* the menu is hidden and the player flies the city behind it (core/src/hubfly.c) */
+    hubfly_init(&fly);
+    ListDrag drag; /* the press on the list: a tap (opens on release) or a drag (scrolls) */
+    list_drag_init(&drag);
     arcade_flush_input();
+    drag.was_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT); /* a finger still down from before is not a press */
     backdrop_set_flying(false); /* arriving (or coming back from a game): the menu is up, the drone flies */
     g_panel_h =
         panel_target_h(app, first); /* coming back from a game: no unfolding, just the panel as it was */
     while (!arcade_quit_requested()) {
         online_tick(app);
         t += ARC_DT;
-        bool esc = IsKeyPressed(KEY_ESCAPE);
+        bool esc = arcade_key_pressed(KEY_ESCAPE);
 
-        if (flying) {
+        if (fly.flying) {
             if (esc) {
                 if (backdrop_city_grabbed()) {
                     /* ESC frees the mouse first; the next ESC gives the menu back */
                     backdrop_city_mouse_free();
                 } else {
-                    flying = false;
+                    /* A phone's "back" is this ESC, and the finger that tapped it is still down: that press
+                     * must not hide the menu again (it did: the menu showed for one frame) */
+                    bool down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+                    hubfly_leave(&fly, down);
+                    drag.was_down = down; /* ... nor is it a press on the list */
                     backdrop_set_flying(false);
+                    arcade_touch_controls(false); /* the menu's own taps again */
                 }
                 esc = false;
             } else {
                 /* The whole screen is the game: no menu, no hints, just the city and its own HUD. The first
                  * frame after the click is where the camera changes hands (set_flying is idempotent). */
                 backdrop_set_flying(true);
+                arcade_touch_controls(true); /* a phone: the game's controls, with "back" for the menu */
+                backdrop_touch_controls();   /* ... and the city's own buttons and gestures */
                 ArcadeInput in;
                 arcade_poll(&in);
-                if (click_held) {
-                    /* Holding the left button is a look-drag, and any flight control switches the drone off.
-                     * So the click that hid the menu must not count as one while it is only a click, or
-                     * every click would stop the tour. Once it is let go, or dragged away, it is the
-                     * player's. */
-                    float dx = in.aim_x - click_at.x, dy = in.aim_y - click_at.y;
-                    if (in.fire && dx * dx + dy * dy < CLICK_SLOP * CLICK_SLOP)
-                        in.fire = in.fire_pressed = false;
-                    else
-                        click_held = false;
-                }
+                /* Holding the left button is a look-drag, and any flight control switches the drone off. So
+                 * the click that hid the menu must not count as one while it is only a click, or every
+                 * click would stop the tour. Once it is let go, or dragged away, it is the player's. */
+                if (hubfly_flight_frame(&fly, in.fire, in.aim_x, in.aim_y, CLICK_SLOP))
+                    in.fire = in.fire_pressed = false;
                 backdrop_fly(&in);
                 arcade_frame_begin();
                 backdrop_draw(1.0f);
@@ -438,11 +486,27 @@ Screen screen_menu(AppState *app) {
         bool over_panel = CheckCollisionPointRec(m, panel_zone);
         int hover = row_at(app, first, m);
 
+        /* A press on the list is a tap or a drag, and nothing tells which until the finger moves or lifts: so
+         * a row opens when the finger lifts over the row it landed on, and a drag scrolls the list instead.
+         */
+        ListDragOut dr = {first, false, -1};
+        if (app->game_count > 0) {
+            dr = list_drag_step(&drag, IsMouseButtonDown(MOUSE_BUTTON_LEFT), over_panel, m.y, hover, first,
+                                arc_maxi(app->game_count - MENU_VISIBLE, 0), (float)ROW_H, LIST_DRAG_SLOP);
+            if (dr.first != first) {
+                first = dr.first;
+                /* keep the highlighted row inside the window, or first_for() below would pull the list back
+                 */
+                app->selected = arc_clampi(app->selected, first, first + window_rows(app) - 1);
+                hover = row_at(app, first, m);
+            }
+        }
+
         /* selection: keyboard, mouse wheel, hover */
         if (app->game_count > 0) {
-            if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+            if (arcade_key_pressed(KEY_DOWN) || arcade_key_pressed(KEY_S))
                 app->selected = (app->selected + 1) % app->game_count;
-            if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+            if (arcade_key_pressed(KEY_UP) || arcade_key_pressed(KEY_W))
                 app->selected = (app->selected + app->game_count - 1) % app->game_count;
             float wheel = GetMouseWheelMove();
             if (over_panel && wheel > 0.0f && app->selected > 0)
@@ -454,16 +518,16 @@ Screen screen_menu(AppState *app) {
             first = first_for(app, first);
         }
 
-        if (app->game_count > 0 && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) ||
-                                    (hover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))) {
-            if (hover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
-                app->selected = hover;
+        if (app->game_count > 0 &&
+            (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_KP_ENTER) || dr.tapped_row >= 0)) {
+            if (dr.tapped_row >= 0)
+                app->selected = dr.tapped_row;
             app->launch = app->games[app->selected];
             return SCR_LAUNCH;
         }
-        if (IsKeyPressed(KEY_L))
+        if (arcade_key_pressed(KEY_L))
             return SCR_LEADERBOARD;
-        if (IsKeyPressed(KEY_N))
+        if (arcade_key_pressed(KEY_N))
             return SCR_NAME;
         if (esc)
             return SCR_QUIT;
@@ -471,17 +535,19 @@ Screen screen_menu(AppState *app) {
         /* the backdrop: B or the small button swaps the city and the sand toy */
         bool city = backdrop_mode() == BACKDROP_CITY;
         bool over_switch = CheckCollisionPointRec(m, switch_rect());
-        if (IsKeyPressed(KEY_B) || (over_switch && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+        bool key_b = arcade_key_pressed(KEY_B), key_m = arcade_key_pressed(KEY_M);
+        if (key_b || (over_switch && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
             backdrop_set_mode(city ? BACKDROP_SANDBOX : BACKDROP_CITY);
-        else if (city && IsKeyPressed(KEY_M))
+        else if (city && key_m)
             backdrop_toggle_mute();
-        else if (city && !over_panel && !over_switch && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            flying = true; /* a click on the background: the menu hides (from the next frame) */
-            click_held = true;
-            click_at = m;
-        }
+        /* a click (or a tap) on the bare background: the menu hides (from the next frame) */
+        hubfly_menu_frame(&fly, IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsMouseButtonDown(MOUSE_BUTTON_LEFT),
+                          city && !key_b && !key_m && !over_panel && !over_switch &&
+                              !arcade_touch_zone_at(m.x, m.y),
+                          m.x, m.y);
 
-        bool paint = !over_panel && !over_switch;
+        bool paint =
+            !over_panel && !over_switch && !drag.active; /* a drag that began on the list is not sand */
         backdrop_update(paint && IsMouseButtonDown(MOUSE_BUTTON_LEFT),
                         paint && IsMouseButtonDown(MOUSE_BUTTON_RIGHT), (int)m.x, (int)m.y);
 
@@ -579,7 +645,8 @@ static void draw_result_view(const AppState *app, float t) {
                                                                  : "sending to the online leaderboard...",
                             ARC_SCREEN_W / 2, 470, 18, ARC_COL_DIM);
     }
-    const Hint hints[] = {{"R", "play again"}, {"Enter", "menu"}, {"L", "leaderboard"}};
+    const Hint hints[] = {
+        {"R", "play again", KEY_R, 0}, {"Enter", "menu", KEY_ENTER, 0}, {"L", "leaderboard", KEY_L, 0}};
     draw_hint_row_centered(506, hints, (int)ARC_ARRAY_LEN(hints));
 }
 
@@ -589,13 +656,13 @@ Screen screen_result(AppState *app) {
     while (!arcade_quit_requested()) {
         online_tick(app);
         t += ARC_DT;
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
+        if (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_ESCAPE))
             return SCR_MENU;
-        if (IsKeyPressed(KEY_R)) {
+        if (arcade_key_pressed(KEY_R)) {
             app->launch = app->last_game;
             return SCR_LAUNCH;
         }
-        if (IsKeyPressed(KEY_L))
+        if (arcade_key_pressed(KEY_L))
             return SCR_LEADERBOARD;
         backdrop_update(false, false, 0, 0);
         arcade_frame_begin();
@@ -655,7 +722,7 @@ static void draw_first_run(float t) {
     gfx_text_center("Your scores on this computer always stay here. You can change this at any time:", cx,
                     454, 18, ARC_COL_DIM);
     gfx_text_center("press L for the leaderboard (it opens on Online), then O.", cx, 480, 18, ARC_COL_DIM);
-    const Hint hints[] = {{"Enter", "keep it on"}, {"N", "turn it off"}};
+    const Hint hints[] = {{"Enter", "keep it on", KEY_ENTER, 0}, {"N", "turn it off", KEY_N, 0}};
     draw_hint_row_centered(600, hints, (int)ARC_ARRAY_LEN(hints));
 }
 
@@ -667,11 +734,11 @@ void screen_online_first_run(AppState *app) {
     arcade_flush_input();
     while (!arcade_quit_requested()) {
         t += ARC_DT;
-        if (IsKeyPressed(KEY_ENTER)) {
+        if (arcade_key_pressed(KEY_ENTER)) {
             online_answer_first_run(app, true);
             return;
         }
-        if (IsKeyPressed(KEY_N) || IsKeyPressed(KEY_ESCAPE)) {
+        if (arcade_key_pressed(KEY_N) || arcade_key_pressed(KEY_ESCAPE)) {
             online_answer_first_run(app, false);
             return;
         }
@@ -880,7 +947,9 @@ static void format_age(char *out, size_t size, long long secs) {
         snprintf(out, size, "%lld d ago", secs / 86400);
 }
 
-/* Top right of the Online tab: is the server reachable, how old is this copy, what is still waiting. */
+/* Is the server reachable, how old is this copy, what is still waiting. Above the panel, on the line of the
+ * "leaderboard" subtitle, right-aligned with the panel: inside it, on the row of the game's name, a long line
+ * ("offline, updated 3 days ago, 12 waiting") would run under the right arrow. */
 static void draw_online_status(const AppState *app, const LbView *v) {
     const LbnClient *c = &app->lbn;
     LbnStatus st = lbn_status(c);
@@ -902,7 +971,7 @@ static void draw_online_status(const AppState *app, const LbView *v) {
     }
     if (c->outbox.count > 0)
         snprintf(line + n, sizeof(line) - (size_t)n, ", %d waiting", c->outbox.count);
-    gfx_text_right(line, 1060, 138, 17, col);
+    gfx_text_right(line, 1100, 82, 17, col);
 }
 
 /* What an empty online list means. */
@@ -942,6 +1011,69 @@ static void draw_notice(const AppState *app, const LbView *v) {
     gfx_text_center("Press Enter to turn online scores on", cx, 490, 24, ARC_COL_GREEN);
 }
 
+/* The arrows either side of the game's name ("< SORT IT >"): the same as the Left/Right keys, for a mouse and
+ * for a finger. They keep at least LB_ARROW_MIN_HALF from the centre, so a short name does not pull them in
+ * and every tap lands in the same place however the names change as the player pages through the games; a
+ * long name pushes them out. One function lays them out, for drawing and for hit-testing both. */
+#define LB_ARROW_W 56
+#define LB_ARROW_H 44
+#define LB_ARROW_Y 122
+#define LB_ARROW_GAP 16
+#define LB_ARROW_MIN_HALF 110
+#define LB_ARROW_GRAB 8 /* the hit area is this much bigger than the button on every side */
+
+static void lb_arrow_rects(const LbView *v, Rectangle *prev, Rectangle *next) {
+    int half = arc_maxi(gfx_text_width(v->heading, 28) / 2, LB_ARROW_MIN_HALF);
+    float cx = ARC_SCREEN_W / 2.0f;
+    *prev = (Rectangle){cx - (float)(half + LB_ARROW_GAP + LB_ARROW_W), LB_ARROW_Y, LB_ARROW_W, LB_ARROW_H};
+    *next = (Rectangle){cx + (float)(half + LB_ARROW_GAP), LB_ARROW_Y, LB_ARROW_W, LB_ARROW_H};
+}
+
+/* Only where Left/Right change the game: not while a search is being typed, and not on the pages that offer
+ * to turn the online scores on. */
+static bool lb_arrows_shown(const AppState *app, const LbView *v, bool searching) {
+    return app->game_count > 0 && !searching && (v->mode == LV_LOCAL || v->mode == LV_ONLINE);
+}
+
+/* Was a click (or the touch that stands in for it) on an arrow just now? Left = -1, right = +1, else 0. */
+static int lb_arrow_click(const LbView *v) {
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        return 0;
+    Rectangle prev, next;
+    lb_arrow_rects(v, &prev, &next);
+    Vector2 m = GetMousePosition();
+    Rectangle grab_prev = {prev.x - LB_ARROW_GRAB, prev.y - LB_ARROW_GRAB, prev.width + 2 * LB_ARROW_GRAB,
+                           prev.height + 2 * LB_ARROW_GRAB};
+    Rectangle grab_next = {next.x - LB_ARROW_GRAB, next.y - LB_ARROW_GRAB, next.width + 2 * LB_ARROW_GRAB,
+                           next.height + 2 * LB_ARROW_GRAB};
+    if (CheckCollisionPointRec(m, grab_prev))
+        return -1;
+    return CheckCollisionPointRec(m, grab_next) ? 1 : 0;
+}
+
+static void draw_lb_arrow(Rectangle r, bool points_right, bool hot) {
+    float rd = round_for(r, 10.0f);
+    DrawRectangleRounded(r, rd, 8, Fade(ARC_COL_BG, hot ? 0.95f : 0.75f));
+    DrawRectangleRoundedLinesEx(r, rd, 8, 1.5f, hot ? Fade(ARC_COL_CYAN, 0.90f) : Fade(ARC_COL_DIM, 0.55f));
+    float cx = r.x + r.width / 2.0f, cy = r.y + r.height / 2.0f;
+    float dx = points_right
+                   ? 1.0f
+                   : -1.0f; /* the chevron: a point and two arms, drawn with lines so it needs no font */
+    Color c = hot ? ARC_COL_CYAN : ARC_COL_TEXT;
+    DrawLineEx((Vector2){cx - 5.0f * dx, cy - 11.0f}, (Vector2){cx + 6.0f * dx, cy}, 3.0f, c);
+    DrawLineEx((Vector2){cx + 6.0f * dx, cy}, (Vector2){cx - 5.0f * dx, cy + 11.0f}, 3.0f, c);
+}
+
+static void draw_lb_arrows(const LbView *v) {
+    Rectangle prev, next;
+    lb_arrow_rects(v, &prev, &next);
+    Vector2 m = GetMousePosition();
+    /* a computer's pointer lights the button it is over; a finger lights it while it is down on it */
+    bool live = arcade_touch_ui() ? IsMouseButtonDown(MOUSE_BUTTON_LEFT) : true;
+    draw_lb_arrow(prev, false, live && CheckCollisionPointRec(m, prev));
+    draw_lb_arrow(next, true, live && CheckCollisionPointRec(m, next));
+}
+
 static void draw_leaderboard_view(const AppState *app, const LbView *v, bool searching, const char *query,
                                   float t) {
     gfx_backdrop(t);
@@ -954,14 +1086,18 @@ static void draw_leaderboard_view(const AppState *app, const LbView *v, bool sea
     gfx_text_center(v->heading, ARC_SCREEN_W / 2, 130, 28, ARC_COL_YELLOW);
     if (v->mode == LV_CONSENT || v->mode == LV_NO_ONLINE) {
         draw_notice(app, v);
-        const Hint consent[] = {{"Enter", "turn on"}, {"Tab", "local scores"}, {"Esc", "back"}};
-        const Hint none[] = {{"Tab", "local scores"}};
+        const Hint consent[] = {{"Enter", "turn on", KEY_ENTER, 0},
+                                {"Tab", "local scores", KEY_TAB, 0},
+                                {esc_label(), "back", KEY_ESCAPE, 0}};
+        const Hint none[] = {{"Tab", "local scores", KEY_TAB, 0}};
         if (v->mode == LV_CONSENT)
             draw_hint_row_centered(600, consent, (int)ARC_ARRAY_LEN(consent));
         else
             draw_hint_row_centered(600, none, (int)ARC_ARRAY_LEN(none));
         return;
     }
+    if (lb_arrows_shown(app, v, searching))
+        draw_lb_arrows(v);
     if (v->sub[0] != '\0')
         gfx_text_center(v->sub, ARC_SCREEN_W / 2, 166, 17, ARC_COL_CYAN);
     if (v->mode == LV_ONLINE)
@@ -999,26 +1135,27 @@ static void draw_leaderboard_view(const AppState *app, const LbView *v, bool sea
         draw_lb_row(v, &v->you, v->you_rank, 565, ARC_COL_GREEN);
     }
     if (searching || query[0] != '\0') {
-        gfx_text_center(TextFormat("find player: %s%s", query, searching ? "_" : ""), ARC_SCREEN_W / 2, 600,
-                        20, ARC_COL_GREEN);
+        /* the on-screen keyboard covers the bottom half: the line moves up under the heading */
+        gfx_text_center(TextFormat("find player: %s%s", query, searching ? "_" : ""), ARC_SCREEN_W / 2,
+                        arcade_osk_is_open() ? 160 : 600, 20, ARC_COL_GREEN);
         return;
     }
     Hint hints[7];
     int hn = 0;
-    hints[hn++] = (Hint){"Left/Right", v->mode == LV_ONLINE ? "game" : "switch game"};
+    hints[hn++] = (Hint){"Left/Right", v->mode == LV_ONLINE ? "game" : "switch game", KEY_LEFT, KEY_RIGHT};
     if (v->boards > 0)
-        hints[hn++] = (Hint){"Up/Down", v->mode == LV_ONLINE ? "board" : "switch board"};
+        hints[hn++] = (Hint){"Up/Down", v->mode == LV_ONLINE ? "board" : "switch board", KEY_UP, KEY_DOWN};
     if (v->count > VIEW_ROWS)
-        hints[hn++] = (Hint){"PgUp/PgDn", "scroll"};
+        hints[hn++] = (Hint){"PgUp/PgDn", "scroll", KEY_PAGE_UP, KEY_PAGE_DOWN};
     if (v->mode == LV_ONLINE) {
-        hints[hn++] = (Hint){"R", "refresh"};
-        hints[hn++] = (Hint){"O", "turn off"};
-        hints[hn++] = (Hint){"Tab", "local"};
+        hints[hn++] = (Hint){"R", "refresh", KEY_R, 0};
+        hints[hn++] = (Hint){"O", "turn off", KEY_O, 0};
+        hints[hn++] = (Hint){"Tab", "local", KEY_TAB, 0};
     } else {
-        hints[hn++] = (Hint){"F", "find player"};
-        hints[hn++] = (Hint){"Tab", "online"};
+        hints[hn++] = (Hint){"F", "find player", KEY_F, 0};
+        hints[hn++] = (Hint){"Tab", "online", KEY_TAB, 0};
     }
-    hints[hn++] = (Hint){"Esc", "back"};
+    hints[hn++] = (Hint){esc_label(), "back", KEY_ESCAPE, 0};
     draw_hint_row_centered(600, hints, hn);
 }
 
@@ -1043,26 +1180,32 @@ Screen screen_leaderboard(AppState *app) {
         bool refresh = false; /* ... even if the copy is fresh */
         ask_first = false;
         int scroll = 0; /* rows to scroll this frame */
+        /* Left/Right: the keys, the zones of the footer hint on a touch screen, or a click on the arrows */
+        int arrow = lb_arrows_shown(app, &g_lbv, searching) ? lb_arrow_click(&g_lbv) : 0;
+        bool game_next = arcade_key_pressed(KEY_RIGHT) || arrow > 0;
+        bool game_prev = arcade_key_pressed(KEY_LEFT) || arrow < 0;
         if (searching) {
-            for (int c = GetCharPressed(); c != 0; c = GetCharPressed())
+            for (int c = arcade_text_char(); c != 0; c = arcade_text_char())
                 if (c >= 32 && c < 127 && c != '|' && qlen < LB_NAME_LEN - 1) {
                     query[qlen++] = (char)c;
                     query[qlen] = '\0';
                     rebuild = true;
                 }
-            if (IsKeyPressed(KEY_BACKSPACE) && qlen > 0) {
+            if (arcade_key_pressed(KEY_BACKSPACE) && qlen > 0) {
                 query[--qlen] = '\0';
                 rebuild = true;
             }
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE))
+            if (arcade_key_pressed(KEY_ENTER) || arcade_key_pressed(KEY_ESCAPE)) {
                 searching = false;
+                arcade_osk_open(false);
+            }
         } else if (g_lbv.mode == LV_CONSENT || g_lbv.mode == LV_NO_ONLINE) {
-            if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_ESCAPE) ||
-                (g_lbv.mode == LV_NO_ONLINE && IsKeyPressed(KEY_ENTER))) {
+            if (arcade_key_pressed(KEY_TAB) || arcade_key_pressed(KEY_ESCAPE) ||
+                (g_lbv.mode == LV_NO_ONLINE && arcade_key_pressed(KEY_ENTER))) {
                 online = false; /* back to the local scores; the next Esc leaves the screen */
                 board = 0;
                 rebuild = true;
-            } else if (g_lbv.mode == LV_CONSENT && IsKeyPressed(KEY_ENTER)) {
+            } else if (g_lbv.mode == LV_CONSENT && arcade_key_pressed(KEY_ENTER)) {
                 online_set_enabled(app, true); /* the player's choice, remembered in online.cfg */
                 if (tab == 0 && app->game_count > 0)
                     tab = 1;
@@ -1070,7 +1213,7 @@ Screen screen_leaderboard(AppState *app) {
                 rebuild = true;
                 ask = true;
             }
-        } else if (IsKeyPressed(KEY_TAB)) {
+        } else if (arcade_key_pressed(KEY_TAB)) {
             online = !online;
             if (online && tab == 0 && app->game_count > 0)
                 tab = 1; /* tables are per game: there is no "all games" online */
@@ -1080,73 +1223,74 @@ Screen screen_leaderboard(AppState *app) {
             rebuild = true;
             ask = online;
         } else if (g_lbv.mode == LV_ONLINE) {
-            if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER))
+            if (arcade_key_pressed(KEY_ESCAPE) || arcade_key_pressed(KEY_ENTER))
                 return SCR_MENU;
-            if (app->game_count > 0 && (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_LEFT))) {
+            if (app->game_count > 0 && (game_next || game_prev)) {
                 int n = app->game_count; /* tabs 1..n */
-                tab = IsKeyPressed(KEY_RIGHT) ? tab % n + 1 : (tab + n - 2) % n + 1;
+                tab = game_next ? tab % n + 1 : (tab + n - 2) % n + 1;
                 board = 1;
                 rebuild = true;
                 ask = true;
             }
-            if (g_lbv.boards > 0 && IsKeyPressed(KEY_DOWN)) {
+            if (g_lbv.boards > 0 && arcade_key_pressed(KEY_DOWN)) {
                 board = board % g_lbv.boards + 1;
                 rebuild = true;
                 ask = true;
             }
-            if (g_lbv.boards > 0 && IsKeyPressed(KEY_UP)) {
+            if (g_lbv.boards > 0 && arcade_key_pressed(KEY_UP)) {
                 board = (board + g_lbv.boards - 2) % g_lbv.boards + 1;
                 rebuild = true;
                 ask = true;
             }
             if (g_lbv.boards == 0) { /* no board selector: Up/Down scroll the list */
-                scroll += IsKeyPressed(KEY_DOWN) ? 1 : 0;
-                scroll -= IsKeyPressed(KEY_UP) ? 1 : 0;
+                scroll += arcade_key_pressed(KEY_DOWN) ? 1 : 0;
+                scroll -= arcade_key_pressed(KEY_UP) ? 1 : 0;
             }
-            scroll += IsKeyPressed(KEY_PAGE_DOWN) ? VIEW_ROWS : 0;
-            scroll -= IsKeyPressed(KEY_PAGE_UP) ? VIEW_ROWS : 0;
+            scroll += arcade_key_pressed(KEY_PAGE_DOWN) ? VIEW_ROWS : 0;
+            scroll -= arcade_key_pressed(KEY_PAGE_UP) ? VIEW_ROWS : 0;
             float wheel = GetMouseWheelMove();
             if (wheel != 0.0f)
                 scroll += wheel > 0.0f ? -3 : 3;
-            refresh = IsKeyPressed(KEY_R);
-            if (IsKeyPressed(KEY_O)) {
+            refresh = arcade_key_pressed(KEY_R);
+            if (arcade_key_pressed(KEY_O)) {
                 online_set_enabled(app, false); /* off: the next page offers to turn it on again */
                 rebuild = true;
             }
         } else { /* LV_LOCAL */
-            if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER))
+            if (arcade_key_pressed(KEY_ESCAPE) || arcade_key_pressed(KEY_ENTER))
                 return SCR_MENU;
-            if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_LEFT)) {
-                int step = IsKeyPressed(KEY_RIGHT) ? 1 : app->game_count; /* +1, or -1 modulo the tab count */
+            if (game_next || game_prev) {
+                int step = game_next ? 1 : app->game_count; /* +1, or -1 modulo the tab count */
                 tab = (tab + step) % (app->game_count + 1);
                 board = 0;       /* every game starts on "all boards" */
                 query[0] = '\0'; /* moving to another game ends a search */
                 qlen = 0;
                 rebuild = true;
             }
-            if (g_lbv.boards > 0 && IsKeyPressed(KEY_DOWN)) {
+            if (g_lbv.boards > 0 && arcade_key_pressed(KEY_DOWN)) {
                 board = (board + 1) % (g_lbv.boards + 1);
                 rebuild = true;
             }
-            if (g_lbv.boards > 0 && IsKeyPressed(KEY_UP)) {
+            if (g_lbv.boards > 0 && arcade_key_pressed(KEY_UP)) {
                 board = (board + g_lbv.boards) % (g_lbv.boards + 1);
                 rebuild = true;
             }
             if (g_lbv.boards == 0) { /* no board selector: Up/Down scroll the list */
-                scroll += IsKeyPressed(KEY_DOWN) ? 1 : 0;
-                scroll -= IsKeyPressed(KEY_UP) ? 1 : 0;
+                scroll += arcade_key_pressed(KEY_DOWN) ? 1 : 0;
+                scroll -= arcade_key_pressed(KEY_UP) ? 1 : 0;
             }
-            scroll += IsKeyPressed(KEY_PAGE_DOWN) ? VIEW_ROWS : 0;
-            scroll -= IsKeyPressed(KEY_PAGE_UP) ? VIEW_ROWS : 0;
+            scroll += arcade_key_pressed(KEY_PAGE_DOWN) ? VIEW_ROWS : 0;
+            scroll -= arcade_key_pressed(KEY_PAGE_UP) ? VIEW_ROWS : 0;
             float wheel = GetMouseWheelMove();
             if (wheel != 0.0f)
                 scroll += wheel > 0.0f ? -3 : 3;
-            if (IsKeyPressed(KEY_F) || IsKeyPressed(KEY_SLASH)) {
+            if (arcade_key_pressed(KEY_F) || arcade_key_pressed(KEY_SLASH)) {
                 searching = true;
+                arcade_osk_open(true); /* a touch screen has no keyboard */
                 qlen = 0;
                 query[0] = '\0';
                 rebuild = true;
-                (void)GetCharPressed(); /* swallow the key that opened the search box */
+                (void)arcade_text_char(); /* swallow the key that opened the search box */
             }
         }
         if (rebuild) {
@@ -1204,6 +1348,7 @@ void screens_draw_preview(AppState *app, int which, float t) {
         char kept[LB_NAME_LEN];
         arc_strlcpy(kept, app->player, sizeof(kept));
         app->player[0] = '\0';
+        arcade_osk_open(true); /* only does something when the touch UI is on */
         draw_name_view(app, "Ana", 0.0f, t);
         arc_strlcpy(app->player, kept, sizeof(app->player));
         break;

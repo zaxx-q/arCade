@@ -624,10 +624,10 @@ static void draw_left_panel(void) {
     y += 192;
     gfx_text("KEYS", x, y, 22, ARC_COL_CYAN);
     static const char *const keys[][2] = {
-        {"R", "restart level"}, {"L", "stage select"},    {"P", "aim assist"},
-        {"M", "mute sound"},    {"F", "finish + submit"}, {"ESC", "back to hub"},
+        {"R", "restart level"}, {"L", "stage select"},        {"P", "aim assist"},
+        {"M", "mute sound"},    {"ESC", "back, score saved"},
     };
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < (int)ARC_ARRAY_LEN(keys); i++) {
         gfx_text(keys[i][0], x, y + 34 + i * 25, 18, ARC_COL_YELLOW);
         gfx_text(keys[i][1], x + 64, y + 34 + i * 25, 18, ARC_COL_TEXT);
     }
@@ -635,13 +635,9 @@ static void draw_left_panel(void) {
     gfx_text("C port by zaxx-q", x, PANEL_TOP + PANEL_H - 24, 15, ARC_COL_DIM);
 }
 
-static void draw_button(gritty_golf_Rect r, const char *label, Color tint, bool hover, float fill) {
+static void draw_button(gritty_golf_Rect r, const char *label, Color tint, bool hover) {
     Rectangle rec = to_rec(r);
     DrawRectangleRec(rec, Fade(ARC_COL_BG, 0.9f));
-    if (fill > 0.0f) { /* the confirmation window running out */
-        Rectangle bar = {rec.x, rec.y, rec.width * fill, rec.height};
-        DrawRectangleRec(bar, Fade(tint, 0.28f));
-    }
     if (hover)
         DrawRectangleRec(rec, Fade(tint, 0.18f));
     DrawRectangleLinesEx(rec, hover ? 2.0f : 1.0f, hover ? tint : Fade(tint, 0.6f));
@@ -677,33 +673,30 @@ static void draw_right_panel(const gritty_golf_State *s, Vec2 mouse) {
     for (int i = 0; i < GG_BTN_COUNT; i++) {
         gritty_golf_Rect r = gritty_golf_rect_panel_button(i);
         bool hover = gritty_golf_in_rect(r, mouse);
-        if (!playing && i != GG_BTN_SUBMIT) { /* the title card and the ending ignore these three */
+        if (!playing) { /* the title card and the ending ignore these buttons */
             static const char *const names[] = {"STAGE SELECT   [L]", "RESTART LEVEL   [R]",
                                                 "AIM ASSIST   [P]"};
-            draw_button(r, names[i], ARC_COL_DIM, false, 0.0f);
+            draw_button(r, names[i], ARC_COL_DIM, false);
             continue;
         }
         switch (i) {
         case GG_BTN_STAGES:
             draw_button(r, g->stage_select_open ? "CLOSE STAGES   [L]" : "STAGE SELECT   [L]", ARC_COL_CYAN,
-                        hover, 0.0f);
+                        hover);
             break;
         case GG_BTN_RESTART:
-            draw_button(r, "RESTART LEVEL   [R]", ARC_COL_CYAN, hover, 0.0f);
-            break;
-        case GG_BTN_ASSIST:
-            draw_button(r, g->settings.aim_assist ? "AIM ASSIST: ON   [P]" : "AIM ASSIST: OFF   [P]",
-                        g->settings.aim_assist ? ARC_COL_GREEN : ARC_COL_CYAN, hover, 0.0f);
+            draw_button(r, "RESTART LEVEL   [R]", ARC_COL_CYAN, hover);
             break;
         default:
-            if (s->finish_armed > 0)
-                draw_button(r, "CLICK AGAIN TO FINISH", ARC_COL_YELLOW, hover,
-                            (float)s->finish_armed / (float)GG_FINISH_CONFIRM_FRAMES);
-            else
-                draw_button(r, "FINISH + SUBMIT   [F]", ARC_COL_MAGENTA, hover, 0.0f);
+            draw_button(r, g->settings.aim_assist ? "AIM ASSIST: ON   [P]" : "AIM ASSIST: OFF   [P]",
+                        g->settings.aim_assist ? ARC_COL_GREEN : ARC_COL_CYAN, hover);
             break;
         }
     }
+    /* there is no "submit": the score goes to the leaderboard by itself when the player leaves */
+    gritty_golf_Rect below = gritty_golf_rect_panel_button(GG_BTN_COUNT);
+    gfx_text("Your score is saved when you", x, (int)below.y + 4, 15, ARC_COL_DIM);
+    gfx_text("leave: ESC, or Back on a phone.", x, (int)below.y + 24, 15, ARC_COL_DIM);
 }
 
 /* The canvas is pixel art shown at 2 design pixels per canvas pixel. In a window that is scaled by a whole

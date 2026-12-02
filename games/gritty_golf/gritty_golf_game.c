@@ -30,6 +30,8 @@ static GameResult play(const GameContext *ctx) {
     }
 
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(
+        TOUCH_SCHEME_POINTER); /* taps aim and shoot, and the panel buttons sit where a stick would */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
@@ -50,9 +52,12 @@ static GameResult play(const GameContext *ctx) {
             break;
     }
 
-    r.score = gritty_golf_score(&s);
-    r.finished =
-        gritty_golf_is_over(&s) && r.score > 0; /* ESC, or finishing with nothing cleared, ranks nothing */
+    /* However the player left (the ending screen, Esc, a phone's Back), the hub records what the profile has
+     * earned that it has not recorded yet. A visit that changed nothing records nothing. */
+    r.score = gritty_golf_score_to_send(&s);
+    r.finished = r.score > 0;
+    if (r.finished)
+        gritty_golf_mark_sent(&s);
     if (audio)
         Audio_Shutdown();
     gritty_golf_front_shutdown();
@@ -60,10 +65,10 @@ static GameResult play(const GameContext *ctx) {
     return r;
 }
 
-const GameDef game_gritty_golf_def = {
-    "gritty_golf",
-    "Gritty Golf",
-    "Pixel mini-golf: 25 hand-made courses, few shots, three strikes",
-    "Space / Enter / click: stop and aim, lock the angle, lock the power   R restart   L stages   F finish",
-    85,
-    play};
+const GameDef game_gritty_golf_def = {"gritty_golf",
+                                      "Gritty Golf",
+                                      "Pixel mini-golf: 25 hand-made courses, few shots, three strikes",
+                                      "Space / Enter / click: stop and aim, lock the angle, lock the power   "
+                                      "R restart   L stages   Esc: back, your score is saved",
+                                      85,
+                                      play};

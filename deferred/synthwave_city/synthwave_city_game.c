@@ -257,7 +257,7 @@ static DebugSwitches debug_read(bool headless) {
     d.freeze = -1.0;
     d.live = (int)SWC_LIVE_ALL;
     d.pose_fov = SWC_FOV_DEG;
-    d.tier = SWC_TIER_HIGH;
+    d.tier = swc_default_tier(arcade_touch_ui()); /* "high" on a computer, "low" on a phone */
     d.msaa = true;
     if (!headless)
         return d;
@@ -289,6 +289,34 @@ static DebugSwitches debug_read(bool headless) {
     return d;
 }
 
+/* ------------------------------------------------------------------ renderer choice at start-up */
+
+/* What the start-up check and the player have decided, for as long as the program runs: a second run on the
+ * same device (the hub's backdrop first, then the game from the archive) does not ask the same question
+ * again. */
+static struct {
+    bool gpu_given_up;     /* the check found the GPU renderer too slow: new runs start on the CPU renderer */
+    bool player_chose_gpu; /* the player pressed G to get the GPU renderer: it stays, and nothing checks it */
+} g_choice;
+
+/* The renderer a run starts on: the GPU one when the machine has it, unless the start-up check has given it
+ * up (and the player has not asked for it back). */
+static int starting_renderer(bool gpu_ready, bool force_cpu) {
+    if (!gpu_ready)
+        return RENDERER_CPU_ONLY;
+    if (force_cpu || (g_choice.gpu_given_up && !g_choice.player_chose_gpu))
+        return RENDERER_CPU;
+    return RENDERER_GPU;
+}
+
+/* The start-up check runs on a phone only, in a real window, and only while the GPU renderer is the one the
+ * run started on, by itself: a player who has asked for it is not second-guessed. */
+static void watch_begin(SwcStartupWatch *w, int renderer, bool interactive) {
+    swc_watch_init(w);
+    if (!arcade_touch_ui() || !interactive || renderer != RENDERER_GPU || g_choice.player_chose_gpu)
+        swc_watch_close(w);
+}
+
 /* ------------------------------------------------------------------ HUD */
 
 /* The HUD is laid out on the hub's 1280 x 720 design canvas, like every other screen: arcade_frame_begin()
@@ -309,6 +337,54 @@ typedef struct HudInfo {
     float toast_left; /* seconds the toast stays */
 } HudInfo;
 
+/* One drawn frame of the start-up check. When the GPU renderer cannot keep up even with the picture at its
+ * smallest, the run falls back to the CPU renderer, once; G brings the GPU back, and then nothing sends it
+ * away again. */
+static void watch_frame(SwcStartupWatch *w, int *renderer, SwcTier tier, HudInfo *hud) {
+    /* While the check is open the render scale steps down in a hurry: the check needs it at its floor */
+    swc_gpu_set_urgent(w->open && *renderer == RENDERER_GPU);
+    if (!w->open || *renderer != RENDERER_GPU)
+        return;
+    double seconds = (double)GetFrameTime();
+    bool at_floor = swc_gpu_render_scale() <= swc_quality(tier)->min_render_scale + 1e-6;
+    if (!swc_watch_update(w, seconds * 1000.0, seconds, at_floor))
+        return;
+    *renderer = RENDERER_CPU;
+    g_choice.gpu_given_up = true;
+    snprintf(hud->toast, sizeof(hud->toast), "GPU TOO SLOW   CPU CITY   G: GPU again");
+    hud->toast_left = 6.0f;
+}
+
+/* The G key: the other renderer. The check is over from here: the player is driving. */
+static void renderer_toggle(int *renderer, SwcStartupWatch *w, HudInfo *hud) {
+    swc_watch_close(w);
+    *renderer = *renderer == RENDERER_GPU ? RENDERER_CPU : RENDERER_GPU;
+    g_choice.player_chose_gpu = *renderer == RENDERER_GPU;
+    snprintf(hud->toast, sizeof(hud->toast), "RENDERER   %s CITY", *renderer == RENDERER_GPU ? "GPU" : "CPU");
+    hud->toast_left = 2.5f;
+}
+
+/* The phone's controls: the whole screen is the fingers' (see touch.h, TOUCH_SCHEME_FINGERS), and the few
+ * hotkeys that matter on a phone are buttons: G the renderer, V the quality (GPU renderer only), T the mood,
+ * and B back to the tour while flying. The keyboard button opens the on-screen keyboard for the rest. Asked
+ * for every frame: it follows the state. Nothing happens on a computer. */
+static void touch_setup(const synthwave_city_State *s, int renderer, bool gpu_ready) {
+    if (!arcade_touch_ui())
+        return;
+    arcade_touch_scheme(TOUCH_SCHEME_FINGERS);
+    char keys[TOUCH_MAX_KEYS + 1];
+    int n = 0;
+    if (gpu_ready)
+        keys[n++] = 'G';
+    if (renderer == RENDERER_GPU)
+        keys[n++] = 'V';
+    keys[n++] = 'T';
+    if (!s->touring)
+        keys[n++] = 'B';
+    keys[n] = '\0';
+    arcade_touch_keys(keys);
+}
+
 static void draw_overlay(const synthwave_city_State *s, float t, const HudInfo *h, const char *esc_does) {
     double speed = sqrt(s->cam.vx * s->cam.vx + s->cam.vy * s->cam.vy + s->cam.vz * s->cam.vz);
     /* a soft shade behind the text, so it stays readable over bright sky; it runs across the whole window,
@@ -323,6 +399,9 @@ static void draw_overlay(const synthwave_city_State *s, float t, const HudInfo *
             y1 = (int)ceilf(win.y + win.height) + 1;
         DrawRectangle(shade_x, y0, shade_w, y1 - y0, Fade(BLACK, 0.62f * f * sqrtf(f)));
     }
+    /* The left of the text: on a phone the back button sits in the bottom left corner (48 from the screen's
+     * edge, 28 in radius), and the text starts to its right. */
+    const float lx = arcade_touch_ui() ? fmaxf(24.0f, arcade_view_bounds().x + 118.0f) : 24.0f;
     const char *mode = s->touring ? "TOUR" : "FLY";
     char gpu[64] = "";
     if (h->renderer == RENDERER_GPU) { /* the tier, and what it costs the picture: MSAA, a reduced scale */
@@ -337,38 +416,49 @@ static void draw_overlay(const synthwave_city_State *s, float t, const HudInfo *
                         h->live != SWC_LIVE_ALL ? "   " : "",
                         h->live != SWC_LIVE_ALL ? swc_layers_label(h->live) : "",
                         h->grabbed ? "   MOUSE GRABBED (ESC frees it)" : ""),
-             24, 650, 18, ARC_COL_CYAN);
+             lx, 650, 18, ARC_COL_CYAN);
     if (h->toast_left > 0.0f) /* the new state, for a moment, also when it is back to the start */
-        gfx_text(h->toast, 24, 600, 20,
+        gfx_text(h->toast, lx, 600, 20,
                  Fade(ARC_COL_YELLOW, h->toast_left > 0.5f ? 0.95f : h->toast_left * 1.9f));
     if (t < 14.0f) {
         Color hint = Fade(ARC_COL_TEXT, 0.8f * (1.0f - t / 14.0f) + 0.15f);
         const char *line1;
-        if (s->touring)
+        if (arcade_touch_ui()) { /* the web version's touch screen */
+            line1 = s->touring ? "DRAG: look   PINCH: zoom   DOUBLE TAP: fly"
+                               : "HOLD: fly   2ND FINGER: boost   DRAG (EITHER): look   B: back to the tour";
+        } else if (s->touring) {
             line1 = h->grabbed
                         ? "DRAG: look   WHEEL: zoom   DOUBLE CLICK or WASD: fly   ESC: free the mouse   "
                           "SPACE: stop the tour"
                         : "DRAG: look   WHEEL: zoom   DOUBLE CLICK or WASD: fly   SPACE: stop the tour";
-        else
+        } else {
             line1 = h->grabbed
                         ? "MOUSE: look   WASD: fly   Q / E: down / up   SHIFT: boost   WHEEL: speed   "
                           "ESC: free the mouse"
                         : "WASD: fly   Q / E: down / up   SHIFT: boost   CLICK: grab the mouse to look   "
                           "WHEEL: speed   SPACE: tour";
-        gfx_text(line1, 24, 676, 16, hint);
-        gfx_text(
-            h->renderer == RENDERER_CPU_ONLY
-                ? TextFormat(
-                      "1-6: viewpoints   T: mood   N: new city   H: hide UI   L: layers   M: mute   ESC: %s",
-                      esc_does)
-                : TextFormat(
-                      "1-6: viewpoints   T: mood   N: new city   H: hide UI   L: layers   G: renderer   "
-                      "V: quality   M: mute   ESC: %s",
-                      esc_does),
-            24, 696, 16, hint);
+        }
+        const char *line2;
+        if (arcade_touch_ui())
+            line2 =
+                h->renderer == RENDERER_CPU_ONLY
+                    ? "T: mood   keyboard button: 1-6 views, N new city, H hide UI, L layers, M mute"
+                    : "G: renderer   V: quality   T: mood   keyboard button: 1-6 views, N new city, H hide, "
+                      "L layers, M mute";
+        else if (h->renderer == RENDERER_CPU_ONLY)
+            line2 = TextFormat(
+                "1-6: viewpoints   T: mood   N: new city   H: hide UI   L: layers   M: mute   ESC: %s",
+                esc_does);
+        else
+            line2 =
+                TextFormat("1-6: viewpoints   T: mood   N: new city   H: hide UI   L: layers   G: renderer   "
+                           "V: quality   M: mute   ESC: %s",
+                           esc_does);
+        gfx_text(line1, lx, 676, 16, hint);
+        gfx_text(line2, lx, 696, 16, hint);
     }
     if (s->view >= 0 && !s->touring)
-        gfx_text(s->views[s->view].name, 24, 626, 20, Fade(ARC_COL_MAGENTA, 0.9f));
+        gfx_text(s->views[s->view].name, lx, 626, 20, Fade(ARC_COL_MAGENTA, 0.9f));
 }
 
 /* ------------------------------------------------------------------ one frame of the game */
@@ -407,8 +497,11 @@ static void game_draw(const synthwave_city_State *s, float scene_time, bool hud,
 
 /* Looking around is measured in window pixels: the same drag turns the camera by the same angle in a small
  * window and on a 4K screen, as it always did. arcade_poll() maps the mouse into the design canvas, which a
- * bigger window would make slower, so the look gets the window's own pixels back. */
+ * bigger window would make slower, so the look gets the window's own pixels back. (A finger's drag is
+ * measured in the canvas's units, as the touch module reports it: the logic knows.) */
 static void window_aim(ArcadeInput *in) {
+    if (arcade_touch_ui())
+        return; /* a finger's pointer stays in design units: the logic's gestures are scaled for them */
     Vector2 m = arcade_window_mouse();
     in->aim_x = m.x;
     in->aim_y = m.y;
@@ -461,23 +554,23 @@ static GameResult play(const GameContext *ctx) {
     DebugSwitches dbg = debug_read(ctx->headless);
     int renderer = RENDERER_CPU_ONLY;
     bool gpu_ready = false;
-    if (swc_gpu_available()) {
+    if (swc_gpu_available())
         gpu_ready = swc_gpu_init();
-        renderer = gpu_ready && !dbg.force_cpu ? RENDERER_GPU : RENDERER_CPU;
-        if (!gpu_ready)
-            renderer = RENDERER_CPU_ONLY;
-    }
+    renderer = starting_renderer(gpu_ready, dbg.force_cpu);
     if (dbg.on && gpu_ready) {
         SwcGpuDebug g = {(int)env_number("SWC_LAYERS", 255.0), env_number("SWC_POST", 1.0) != 0.0,
                          env_number("SWC_BLOOM", 1.0) != 0.0, env_number("SWC_REFLECT", 1.0) != 0.0,
                          dbg.msaa};
         swc_gpu_set_debug(&g);
     }
-    SwcTier tier = dbg.tier; /* "high" unless a harness says otherwise */
+    SwcTier tier =
+        dbg.tier; /* the default of the device (swc_default_tier) unless a harness says otherwise */
     if (gpu_ready) {
         swc_gpu_set_tier(tier);
         swc_gpu_set_interactive(!ctx->headless || dbg.interactive); /* a harness run is not a real window */
     }
+    SwcStartupWatch watch; /* the phone's start-up check: is the GPU renderer too slow? */
+    watch_begin(&watch, renderer, !ctx->headless || dbg.interactive);
     unsigned live =
         (unsigned)dbg.live & SWC_LIVE_ALL; /* the layer switch: everything on unless a harness says so */
     swc_live_layers_set(live);
@@ -499,6 +592,7 @@ static GameResult play(const GameContext *ctx) {
         if (grabbed && !IsWindowFocused())
             mouse_free(&s, &grabbed, &hud); /* the cursor goes back to the desktop with the focus */
         ArcadeInput in;
+        touch_setup(&s, renderer, gpu_ready);
         if (ctx->headless && (dbg.view >= 0 || dbg.has_pose))
             arcade_input_clear(&in); /* hold still at the chosen viewpoint */
         else if (ctx->headless)
@@ -529,7 +623,7 @@ static GameResult play(const GameContext *ctx) {
             hud.toast_left = 2.5f;
         }
         if ((in.typed == 'g' || in.typed == 'G') && gpu_ready)
-            renderer = renderer == RENDERER_GPU ? RENDERER_CPU : RENDERER_GPU;
+            renderer_toggle(&renderer, &watch, &hud);
         if (in.typed == 'l' || in.typed == 'L') {
             live = swc_layers_next(live);
             swc_live_layers_set(live);
@@ -537,6 +631,7 @@ static GameResult play(const GameContext *ctx) {
             hud.toast_left = 2.5f;
         }
         if ((in.typed == 'v' || in.typed == 'V') && gpu_ready && renderer == RENDERER_GPU) {
+            swc_watch_close(&watch); /* a player who changes the quality is driving */
             tier = swc_tier_next(tier);
             swc_gpu_set_tier(tier);
             snprintf(hud.toast, sizeof(hud.toast), "QUALITY   %s", swc_tier_label(tier));
@@ -567,7 +662,8 @@ static GameResult play(const GameContext *ctx) {
         hud.msaa = renderer == RENDERER_GPU ? swc_gpu_msaa_samples() : 0;
         arcade_frame_begin();
         game_draw(&s, t, !ui_hidden, t, &hud, "leave");
-        arcade_frame_end(); /* REQUIRED instead of EndDrawing() */
+        arcade_frame_end();                         /* REQUIRED instead of EndDrawing() */
+        watch_frame(&watch, &renderer, tier, &hud); /* GetFrameTime() now holds the frame just shown */
     }
     if (grabbed)
         EnableCursor(); /* the hub gets its cursor back */
@@ -599,6 +695,7 @@ typedef struct Guest {
     int renderer;
     bool gpu_ready;
     SwcTier tier;
+    SwcStartupWatch watch;
     HudInfo hud;
     Soundtrack music;
 } Guest;
@@ -613,15 +710,15 @@ void swc_session_begin(unsigned seed) {
     synthwave_city_init(&g_guest_state, seed);
     swc_render_init();
     g_guest.renderer = RENDERER_CPU_ONLY;
-    g_guest.tier = SWC_TIER_HIGH;
-    if (swc_gpu_available()) {
+    g_guest.tier = swc_default_tier(arcade_touch_ui()); /* the hub backdrop: the lowest tier on a phone */
+    if (swc_gpu_available())
         g_guest.gpu_ready = swc_gpu_init();
-        g_guest.renderer = g_guest.gpu_ready ? RENDERER_GPU : RENDERER_CPU_ONLY;
-        if (g_guest.gpu_ready) {
-            swc_gpu_set_tier(g_guest.tier);
-            swc_gpu_set_interactive(true);
-        }
+    g_guest.renderer = starting_renderer(g_guest.gpu_ready, false);
+    if (g_guest.gpu_ready) {
+        swc_gpu_set_tier(g_guest.tier);
+        swc_gpu_set_interactive(true);
     }
+    watch_begin(&g_guest.watch, g_guest.renderer, true);
     music_start(&g_guest.music, seed); /* silent if there is no audio device: the game still runs */
     music_set_level(&g_guest.music, MUSIC_LEVEL_BEHIND_MENU);
     g_guest.active = true;
@@ -678,7 +775,7 @@ void swc_session_update(const ArcadeInput *in, float dt) {
     if (in->typed == 'h' || in->typed == 'H' || in->typed == 'p' || in->typed == 'P')
         g->ui_hidden = !g->ui_hidden;
     if ((in->typed == 'g' || in->typed == 'G') && g->gpu_ready)
-        g->renderer = g->renderer == RENDERER_GPU ? RENDERER_CPU : RENDERER_GPU;
+        renderer_toggle(&g->renderer, &g->watch, &g->hud);
     if (in->typed == 'l' || in->typed == 'L') {
         unsigned live = swc_layers_next(swc_live_layers());
         swc_live_layers_set(live);
@@ -686,6 +783,7 @@ void swc_session_update(const ArcadeInput *in, float dt) {
         g->hud.toast_left = 2.5f;
     }
     if ((in->typed == 'v' || in->typed == 'V') && g->gpu_ready && g->renderer == RENDERER_GPU) {
+        swc_watch_close(&g->watch); /* a player who changes the quality is driving */
         g->tier = swc_tier_next(g->tier);
         swc_gpu_set_tier(g->tier);
         snprintf(g->hud.toast, sizeof(g->hud.toast), "QUALITY   %s", swc_tier_label(g->tier));
@@ -714,6 +812,14 @@ void swc_session_draw(void) {
     g->hud.scale = g->renderer == RENDERER_GPU ? swc_gpu_render_scale() : 1.0;
     g->hud.msaa = g->renderer == RENDERER_GPU ? swc_gpu_msaa_samples() : 0;
     game_draw(&g_guest_state, g->time, g->player_flies && !g->ui_hidden, g->hud_time, &g->hud, "menu");
+    /* the check counts the frames in which the city really is the picture (a hub screen on top is still one)
+     */
+    watch_frame(&g->watch, &g->renderer, g->tier, &g->hud);
+}
+
+void swc_session_touch_controls(void) {
+    if (g_guest.active && g_guest.player_flies)
+        touch_setup(&g_guest_state, g_guest.renderer, g_guest.gpu_ready);
 }
 
 void swc_session_pause_audio(bool paused) {

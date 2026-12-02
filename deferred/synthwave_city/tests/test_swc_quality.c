@@ -421,6 +421,237 @@ static void test_a_lower_tier_never_draws_more_than_a_higher_one(void) {
     CHECK(lit_at[SWC_TIER_LOW] < lit_at[SWC_TIER_MEDIUM] && lit_at[SWC_TIER_MEDIUM] < lit_at[SWC_TIER_HIGH]);
 }
 
+static void test_a_phone_starts_on_the_lowest_tier(void) {
+    CHECK(swc_default_tier(false) == SWC_TIER_HIGH);
+    CHECK(swc_default_tier(true) == SWC_TIER_LOW);
+    CHECK(swc_quality(swc_default_tier(true))->msaa == 0); /* what makes it lighter: no multisampling... */
+    CHECK(swc_quality(swc_default_tier(true))->reflection_scale == 0.0); /* ...no mirror pass... */
+    CHECK(!swc_quality(swc_default_tier(true))->crowds);                 /* ...no crowds... */
+    CHECK(swc_quality(swc_default_tier(true))->density <
+          swc_quality(swc_default_tier(false))->density); /* ...and a thinner traffic */
+    CHECK(swc_tier_next(SWC_TIER_LOW) == SWC_TIER_HIGH);  /* V from there goes up: all the way round */
+}
+
+/* ---- the start-up check ---- */
+
+/* Runs `seconds` of frames of `ms` each (60 Hz steps of the clock), returns the time the verdict came, or -1.
+ */
+static double watch_run(SwcStartupWatch *w, double from, double seconds, double ms, bool floor) {
+    for (double t = 0.0; t < seconds; t += 1.0 / 60.0)
+        if (swc_watch_update(w, ms, 1.0 / 60.0, floor))
+            return from + t;
+    return -1.0;
+}
+
+static void test_the_watch_gives_up_on_a_slow_gpu_once(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(w.open);
+    double t = watch_run(&w, 0.0, 30.0, 60.0, true); /* 16 frames a second, scale already at its floor */
+    CHECK(t > SWC_WATCH_GRACE + SWC_WATCH_HOLD - 0.1 && t < SWC_WATCH_GRACE + SWC_WATCH_HOLD + 0.5);
+    CHECK(!w.open);
+    CHECK(watch_run(&w, 0.0, 30.0, 60.0, true) < 0.0); /* one verdict per run */
+}
+
+static void test_the_watch_ignores_the_first_seconds(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_GRACE - 0.1, 200.0, true) < 0.0); /* shader compiles are no verdict */
+    CHECK(w.open && w.bad == 0.0);
+}
+
+static void test_the_watch_waits_for_the_render_scale_to_reach_its_floor(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, 40.0, 60.0, false) < 0.0); /* slow, but the scale can still give: not yet */
+    CHECK(w.open);
+}
+
+static void test_the_watch_needs_the_slowness_to_last(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE, 16.0, true);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_HOLD - 0.5, 60.0, true) < 0.0); /* a dip... */
+    CHECK(watch_run(&w, 0.0, 3.0, 16.0, true) < 0.0);                  /* ...and calm again... */
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_HOLD - 0.5, 60.0, true) < 0.0); /* ...a second dip starts from zero */
+    CHECK(w.open);
+}
+
+static void test_a_calm_run_is_never_given_up_on(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, 60.0, 17.0, true) < 0.0);
+    CHECK(watch_run(&w, 0.0, 60.0, 30.0, true) < 0.0); /* 33 frames a second is not "badly" */
+}
+
+static void test_the_check_ends_with_the_start_up(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run(&w, 0.0, SWC_WATCH_WINDOW + 1.0, 16.0, true) < 0.0);
+    CHECK(!w.open); /* it is over: slow frames now are not for it to judge */
+    CHECK(watch_run(&w, 0.0, 30.0, 80.0, true) < 0.0);
+}
+
+static void test_the_players_choice_closes_the_check(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE + 1.0, 60.0, true); /* on its way to a verdict */
+    swc_watch_close(&w);
+    CHECK(watch_run(&w, 0.0, 30.0, 80.0, true) < 0.0); /* never fires, whatever the frames do */
+}
+
+static void test_a_pause_is_not_slowness(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    watch_run(&w, 0.0, SWC_WATCH_GRACE, 16.0, true);
+    for (int i = 0; i < 20; i++) /* the app sits in the background for a while: frames of seconds */
+        CHECK(!swc_watch_update(&w, 4000.0, 4.0, true));
+    CHECK(w.open && w.age < SWC_WATCH_GRACE + 1.0); /* and does not eat the start-up either */
+    CHECK(watch_run(&w, 0.0, 30.0, 16.0, true) < 0.0);
+}
+
+static void test_the_watch_survives_bad_numbers(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(!swc_watch_update(&w, 0.0, 0.016, true));
+    CHECK(!swc_watch_update(&w, -5.0, 0.016, true));
+    CHECK(!swc_watch_update(&w, 16.0, 0.0, true));
+    CHECK(!swc_watch_update(&w, 16.0, -1.0, true));
+    CHECK(w.open && w.age == 0.0);
+}
+
+/* Frames take as long as they take (dt = the frame time, not a 60 Hz step): what the check sees on a phone
+ * that crawls. Returns the time of the verdict, or -1. */
+static double watch_run_real(SwcStartupWatch *w, double seconds, double ms, bool floor) {
+    double t = 0.0;
+    while (t < seconds) {
+        t += ms / 1000.0;
+        if (swc_watch_update(w, ms, ms / 1000.0, floor))
+            return t;
+    }
+    return -1.0;
+}
+
+static void test_a_crawl_is_given_up_on_in_seconds_without_waiting_for_the_scale(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    double t = watch_run_real(&w, 60.0, 150.0, false); /* 6 frames a second, the scale has not even moved */
+    CHECK(t > 0.0);
+    CHECK(t >= SWC_WATCH_GRACE + SWC_WATCH_CRAWL_HOLD - 0.01 &&
+          t <= SWC_WATCH_GRACE + SWC_WATCH_CRAWL_HOLD + 0.2);
+    CHECK(SWC_WATCH_CRAWL_HOLD < SWC_WATCH_HOLD);
+    CHECK(!w.open);
+}
+
+static void test_a_slow_run_that_is_not_a_crawl_still_waits_for_the_floor(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(SWC_WATCH_CRAWL_MS > SWC_WATCH_BAD_MS);
+    CHECK(watch_run_real(&w, SWC_WATCH_WINDOW - 10.0, SWC_WATCH_CRAWL_MS - 10.0, false) < 0.0);
+    CHECK(w.open);
+    SwcStartupWatch f;
+    swc_watch_init(&f);
+    CHECK(watch_run_real(&f, 60.0, SWC_WATCH_CRAWL_MS - 10.0, true) > 0.0); /* at the floor it is a verdict */
+}
+
+static void test_frames_of_half_a_second_are_slowness_not_a_pause(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    double t = watch_run_real(&w, 60.0, 700.0, false); /* 1.4 frames a second: every frame is "long" */
+    CHECK(t > 0.0 && t < 8.0);
+}
+
+static void test_the_pause_limit_is_where_a_pause_starts(void) {
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    CHECK(watch_run_real(&w, 60.0, SWC_WATCH_STALL_MS - 1.0, true) > 0.0); /* just under: slowness */
+    swc_watch_init(&w);
+    CHECK(watch_run_real(&w, 600.0, SWC_WATCH_STALL_MS, true) <
+          0.0); /* at the limit: a pause, never counted */
+    CHECK(w.open && w.age == 0.0);
+}
+
+/* A phone whose frame time is k_ms at full scale and falls with the square of the scale (fewer pixels), the
+ * adaptive scale of the low tier, the check, all in real time. Returns when the check gave up, or -1. */
+static double phone_run(double k_ms, bool urgent, double max_s, double *final_scale) {
+    SwcAdaptiveScale a;
+    swc_adaptive_init(&a, 0.5, 0.85);
+    swc_adaptive_set_urgent(&a, urgent);
+    SwcStartupWatch w;
+    swc_watch_init(&w);
+    double t = 0.0;
+    while (t < max_s) {
+        double ms = k_ms * a.scale * a.scale;
+        ms = ms < 16.7 ? 16.7 : ms;
+        t += ms / 1000.0;
+        swc_adaptive_update(&a, ms, ms / 1000.0);
+        bool at_floor = a.scale <= 0.5 + 1e-6;
+        if (swc_watch_update(&w, ms, ms / 1000.0, at_floor)) {
+            *final_scale = a.scale;
+            return t;
+        }
+    }
+    *final_scale = a.scale;
+    return -1.0;
+}
+
+static void test_a_phone_that_cannot_keep_up_falls_back_within_seconds(void) {
+    double scale;
+    double t = phone_run(190.0, true, 120.0, &scale); /* 47 ms even at the floor: 21 frames a second */
+    CHECK(t > 0.0 && t < 10.0);
+    CHECK_NEAR(scale, 0.5, 1e-9);              /* it was given the whole scale range first */
+    t = phone_run(300.0, true, 120.0, &scale); /* 11 frames a second even at the floor: a crawl, at once */
+    CHECK(t > 0.0 && t < SWC_WATCH_GRACE + SWC_WATCH_CRAWL_HOLD + 1.0);
+}
+
+static void test_a_phone_that_the_smaller_picture_saves_is_not_given_up_on_while_it_steps_down(void) {
+    double scale;
+    /* 108 ms at the start, 37 ms at the floor: a crawl for a moment, fine once the scale has stepped down */
+    CHECK(phone_run(150.0, true, 120.0, &scale) < 0.0);
+    CHECK_NEAR(scale, 0.5, 1e-9);
+}
+
+static void test_a_phone_that_keeps_up_with_a_smaller_picture_stays_on_the_gpu(void) {
+    double scale;
+    CHECK(phone_run(120.0, true, 120.0, &scale) < 0.0); /* 30 ms at the floor: fine */
+    CHECK_NEAR(scale, 0.5, 1e-9);
+}
+
+static void test_urgent_mode_steps_down_in_a_hurry_and_only_then(void) {
+    SwcAdaptiveScale a;
+    swc_adaptive_init(&a, 0.5, 0.85);
+    CHECK(!a.urgent);
+    swc_adaptive_set_urgent(&a, true);
+    CHECK(a.urgent);
+    run(&a, SWC_ADAPTIVE_URGENT_GRACE - 0.1, 80.0, NULL);
+    CHECK_NEAR(a.scale, 0.85, 0.0); /* the (shorter) grace is still a grace */
+    int changes = 0;
+    run(&a, 1.0, 80.0, &changes);
+    CHECK(changes == 1 || changes == 2); /* a step after 0.4 s of slow frames, the next after the cooldown */
+    CHECK(a.scale < 0.8);
+    swc_adaptive_set_urgent(&a, false);
+    CHECK(!a.urgent);
+}
+
+static void test_a_hitch_is_capped_and_a_crawl_is_not(void) {
+    SwcAdaptiveScale a;
+    swc_adaptive_init(&a, 0.5, 0.85);
+    CHECK(!swc_adaptive_update(&a, 9000.0, 9.0)); /* the app comes back from the background: one frame... */
+    CHECK(a.age <= SWC_ADAPTIVE_DT_CAP + 1e-9);   /* ... counts for a tenth of a second, not for nine */
+    SwcAdaptiveScale u;
+    swc_adaptive_init(&u, 0.5, 0.85);
+    swc_adaptive_set_urgent(&u, true);
+    swc_adaptive_update(&u, 9000.0, 9.0);
+    CHECK(u.age <= SWC_ADAPTIVE_URGENT_DT_CAP + 1e-9);
+    swc_adaptive_init(&u, 0.5, 0.85);
+    swc_adaptive_set_urgent(&u, true);
+    swc_adaptive_update(&u, 200.0, 0.2); /* a frame of a crawling phone counts in full */
+    CHECK_NEAR(u.age, 0.2, 1e-9);
+    run(&a, 4.0, 16.0, NULL); /* past the grace, calm */
+    swc_adaptive_update(&a, 9000.0, 9.0);
+    CHECK(a.ema < 100.0); /* the hitch's length is capped in the smoothed frame time too */
+}
+
 int main(void) {
     RUN(test_the_tiers_hold_the_web_versions_numbers);
     RUN(test_the_q_key_cycles_down_and_wraps);
@@ -438,5 +669,24 @@ int main(void) {
     RUN(test_a_new_tier_starts_at_its_best_scale);
     RUN(test_the_packs_match_the_web_version_at_the_tier_densities);
     RUN(test_a_lower_tier_never_draws_more_than_a_higher_one);
+    RUN(test_a_phone_starts_on_the_lowest_tier);
+    RUN(test_the_watch_gives_up_on_a_slow_gpu_once);
+    RUN(test_the_watch_ignores_the_first_seconds);
+    RUN(test_the_watch_waits_for_the_render_scale_to_reach_its_floor);
+    RUN(test_the_watch_needs_the_slowness_to_last);
+    RUN(test_a_calm_run_is_never_given_up_on);
+    RUN(test_the_check_ends_with_the_start_up);
+    RUN(test_the_players_choice_closes_the_check);
+    RUN(test_a_pause_is_not_slowness);
+    RUN(test_the_watch_survives_bad_numbers);
+    RUN(test_a_crawl_is_given_up_on_in_seconds_without_waiting_for_the_scale);
+    RUN(test_a_slow_run_that_is_not_a_crawl_still_waits_for_the_floor);
+    RUN(test_frames_of_half_a_second_are_slowness_not_a_pause);
+    RUN(test_the_pause_limit_is_where_a_pause_starts);
+    RUN(test_a_phone_that_cannot_keep_up_falls_back_within_seconds);
+    RUN(test_a_phone_that_the_smaller_picture_saves_is_not_given_up_on_while_it_steps_down);
+    RUN(test_a_phone_that_keeps_up_with_a_smaller_picture_stays_on_the_gpu);
+    RUN(test_urgent_mode_steps_down_in_a_hurry_and_only_then);
+    RUN(test_a_hitch_is_capped_and_a_crawl_is_not);
     return TEST_SUMMARY();
 }

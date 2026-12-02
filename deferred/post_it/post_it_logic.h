@@ -1,6 +1,6 @@
 /* Post It - PURE game logic (no raylib, no drawing, no keyboard). Owner: Leader
  * A yellow post-it (the head) sits fixed in the middle. 8 coloured post-its and 16 viruses drift
- * around it; the pointer offset from the centre (or the arrow keys) "tilts" the world.
+ * around it; the pointer offset from the centre (or the arrow keys, or a phone's tilt) "tilts" the world.
  * A post-it that touches ANY block of your cluster is glued on (+1). A virus that touches ANY block
  * ends the game. Score = blocks in the cluster (starts at 1). Coordinates are playfield-local. */
 #ifndef POST_IT_LOGIC_H
@@ -24,6 +24,8 @@ typedef struct post_it_State {
     Vec2 head;            /* centre of the playfield: block 0 never moves */
     float spx, spy;       /* world drift in px per original tick (|v| <= 4) */
     float tilt_x, tilt_y; /* last tilt (-1..1), for the front-end display   */
+    bool device_tilt;     /* a phone's tilt steers the world (post_it_set_device_tilt) */
+    float dev_x, dev_y;   /* ... this one: x > 0 right edge low, y > 0 top edge low, in g */
     int blockn;           /* blocks in the cluster, head included = score   */
     float bx[PI_MAX_BLOCKS], by[PI_MAX_BLOCKS];
     float brot[PI_MAX_BLOCKS]; /* degrees */
@@ -44,6 +46,11 @@ typedef struct post_it_State {
 void post_it_init(post_it_State *s, unsigned seed);
 void post_it_init_sized(post_it_State *s, unsigned seed, int w, int h);
 void post_it_step(post_it_State *s, const ArcadeInput *in, float dt);
+/* A phone's tilt (core/include/arcade/accel.h) steers the world instead of the pointer while `valid`: x > 0
+ * when the screen's right edge is the low side, y > 0 when its top edge is, in g (0.5 = 30 degrees is full
+ * speed, as in the original). Held keys still win. Call it before post_it_step, every frame; `valid` false
+ * (no sensor) gives the pointer back. */
+void post_it_set_device_tilt(post_it_State *s, bool valid, float x, float y);
 bool post_it_is_over(const post_it_State *s);
 int post_it_score(const post_it_State *s);
 

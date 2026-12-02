@@ -463,6 +463,305 @@ static void test_dragging_looks_around_without_a_jump(void) {
     CHECK(s.cam.pitch <= SWC_MAX_PITCH + 1e-9);
 }
 
+/* ---- fingers: the web version's touch screen (a drag looks, a held finger flies, a second one boosts; on
+ * the tour a drag pans, two fingers pinch and two quick taps take over) ---- */
+
+/* `n` fingers: the first at (x, y) in design units, the second (when n is 2) at (x2, y2). */
+static ArcadeInput fingers(int n, float x, float y, float x2, float y2) {
+    ArcadeInput in = idle();
+    in.touches = n;
+    in.fire = n > 0;
+    in.aim_x = x;
+    in.aim_y = y;
+    in.aim2_x = x2;
+    in.aim2_y = y2;
+    return in;
+}
+
+/* Yaw turned by dragging `units` to the right on the tour (touches 0 = a mouse button, 1 = a finger). */
+static double tour_pan_by_drag(int touches, float units) {
+    synthwave_city_init(&s, 1u);
+    double yaw0 = s.cam.yaw;
+    ArcadeInput in = fingers(touches, 600.0f, 300.0f, 0.0f, 0.0f);
+    in.fire = true;
+    run(2, &in);
+    in.aim_x += units;
+    run(1, &in);
+    return swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU);
+}
+
+static void test_a_finger_drag_pans_the_tour_and_does_not_fly(void) {
+    double mouse = tour_pan_by_drag(0, 100.0f), finger = tour_pan_by_drag(1, 100.0f);
+    CHECK(fabs(finger) > 0.1 && s.touring); /* it pans, and the drone keeps the camera */
+    /* a finger turns 0.0045 rad per CSS pixel and a design unit is 1/1.8 of one: 0.0025 per unit, where the
+     * mouse turns 0.0022 per pixel */
+    CHECK_NEAR(finger / mouse, 0.0025 / 0.0022, 0.02);
+    synthwave_city_init(&s, 1u);
+    ArcadeInput in = fingers(1, 600.0f, 300.0f, 0.0f, 0.0f);
+    run(120, &in); /* holding a finger on the tour does not fly: the drone does */
+    CHECK(s.touring);
+}
+
+static void test_a_finger_in_flight_flies_and_a_second_one_boosts(void) {
+    double speed[3];
+    for (int n = 0; n < 3; n++) {
+        synthwave_city_init(&s, 1u);
+        swc_goto_view(&s, 3); /* in free air */
+        CHECK(!s.touring);
+        ArcadeInput in = fingers(n, 600.0f, 300.0f, 900.0f, 300.0f);
+        run(150, &in);
+        speed[n] = hypot(hypot(s.cam.vx, s.cam.vy), s.cam.vz);
+        CHECK(!s.touring);
+    }
+    CHECK(speed[0] < 1.0);            /* no finger: it hangs there */
+    CHECK(speed[1] > 20.0);           /* a finger on the glass: forward */
+    CHECK(speed[2] > speed[1] * 1.3); /* a second one: boost */
+}
+
+static void test_a_finger_drag_in_flight_looks(void) {
+    double turn[2];
+    for (int touches = 0; touches < 2; touches++) {
+        synthwave_city_init(&s, 1u);
+        swc_goto_view(&s, 3);
+        double yaw0 = s.cam.yaw;
+        ArcadeInput in = idle();
+        in.touches = touches;
+        in.fire = true;
+        in.aim_x = 600.0f;
+        in.aim_y = 300.0f;
+        run(2, &in);
+        in.aim_x = 700.0f;
+        synthwave_city_step(&s, &in, ARC_DT);
+        turn[touches] = swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU);
+    }
+    CHECK(turn[1] < -0.1);
+    CHECK_NEAR(turn[1] / turn[0], 0.0025 / 0.0022, 0.02); /* the finger's sensitivity, not the mouse's */
+}
+
+static void test_two_finger_taps_take_over_with_the_web_versions_slop(void) {
+    /* the web version allows 12 CSS pixels of wobble: 21.6 design units for a finger, 12 pixels for a mouse
+     */
+    for (int touches = 0; touches < 2; touches++) {
+        synthwave_city_init(&s, 1u);
+        for (int tap = 0; tap < 2; tap++) {
+            ArcadeInput in = fingers(touches, 300.0f, 200.0f, 0.0f, 0.0f);
+            in.fire = true;
+            run(2, &in);
+            in.aim_x += 18.0f; /* wobbles 18 units while it is down */
+            run(2, &in);
+            in = fingers(touches, 318.0f, 200.0f, 0.0f, 0.0f);
+            in.fire = false;
+            in.touches = 0; /* lifted */
+            run(4, &in);
+        }
+        CHECK(touches == 1 ? !s.touring : s.touring); /* a finger took over; the mouse moved too far */
+    }
+    synthwave_city_init(&s, 1u);
+    CHECK(!s.finger_mode);
+    ArcadeInput in = fingers(1, 300.0f, 200.0f, 0.0f, 0.0f);
+    run(1, &in);
+    CHECK(s.finger_mode);
+    in = idle();
+    in.fire = true; /* a mouse press takes the pointer back */
+    run(1, &in);
+    CHECK(!s.finger_mode);
+}
+
+static void test_a_second_finger_makes_it_no_tap(void) {
+    synthwave_city_init(&s, 1u);
+    for (int tap = 0; tap < 2; tap++) {
+        ArcadeInput in = fingers(1, 300.0f, 200.0f, 0.0f, 0.0f);
+        run(2, &in);
+        if (tap == 1) { /* the second tap has a second finger on it for a moment */
+            in = fingers(2, 300.0f, 200.0f, 340.0f, 200.0f);
+            run(1, &in);
+        }
+        in = fingers(0, 300.0f, 200.0f, 0.0f, 0.0f);
+        run(4, &in);
+    }
+    CHECK(s.touring);
+}
+
+static void test_a_finger_never_asks_for_the_mouse(void) {
+    synthwave_city_init(&s, 1u);
+    for (int tap = 0; tap < 2; tap++) { /* the double tap that takes over */
+        ArcadeInput in = fingers(1, 300.0f, 200.0f, 0.0f, 0.0f);
+        run(2, &in);
+        in = fingers(0, 300.0f, 200.0f, 0.0f, 0.0f);
+        run(4, &in);
+    }
+    CHECK(!s.touring && !s.grab_wanted);
+    ArcadeInput in = fingers(1, 500.0f, 300.0f, 0.0f, 0.0f); /* and a touch in flight is not a click */
+    run(3, &in);
+    CHECK(!s.grab_wanted);
+}
+
+static void test_pinching_zooms_the_lens_on_the_tour(void) {
+    double fov[2];
+    for (int spread = 0; spread < 2; spread++) {
+        synthwave_city_init(&s, 1u);
+        float gap0 = spread ? 150.0f : 450.0f, gap1 = spread ? 450.0f : 150.0f;
+        ArcadeInput in = fingers(2, 500.0f, 300.0f, 500.0f + gap0, 300.0f);
+        run(2, &in);
+        for (int i = 1; i <= 20; i++) { /* the second finger moves, the first stays put */
+            in.aim2_x = 500.0f + gap0 + (gap1 - gap0) * (float)i / 20.0f;
+            run(1, &in);
+        }
+        in = idle();
+        run(30, &in);
+        fov[spread] = s.fov;
+        CHECK(s.touring);
+    }
+    CHECK(fov[1] < SWC_FOV_DEG - 5.0 && fov[1] >= SWC_MIN_TOUR_FOV); /* fingers apart: zoom in */
+    CHECK(fov[0] > fov[1] + 5.0);                                    /* together: wider than that */
+}
+
+static void test_pinching_does_not_pan(void) {
+    synthwave_city_init(&s, 1u);
+    double yaw0 = s.cam.yaw;
+    ArcadeInput in = fingers(2, 500.0f, 300.0f, 800.0f, 300.0f);
+    run(2, &in);
+    in.aim_x = 300.0f; /* the first finger travels a long way, with the other held */
+    run(1, &in);
+    double turned = swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU);
+    /* the tour turns by itself a little in three frames, but nothing like a pan of 200 units (0.5 rad) */
+    CHECK(fabs(turned) < 0.05);
+}
+
+static void test_a_finger_that_lifts_while_another_stays_does_not_make_the_view_jump(void) {
+    synthwave_city_init(&s, 1u);
+    swc_goto_view(&s, 3);
+    ArcadeInput in = fingers(2, 300.0f, 300.0f, 1000.0f, 400.0f);
+    run(3, &in);
+    double yaw0 = s.cam.yaw, pitch0 = s.cam.pitch;
+    in = fingers(1, 1000.0f, 400.0f, 0.0f, 0.0f); /* the first finger left: the pointer is the other one */
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK_NEAR(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU), 0.0, 1e-9);
+    CHECK_NEAR(s.cam.pitch, pitch0, 1e-9);
+    in.aim_x += 40.0f; /* and from there it drags as usual */
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU) < -0.05);
+}
+
+/* Yaw and pitch turned in flight by one frame of two fingers that move from (a0, b0) to (a1, b1), each a pair
+ * of x, y in design units; both fingers were down (and still) for a few frames before. */
+static void flight_two_finger_move(const float a0[2], const float b0[2], const float a1[2], const float b1[2],
+                                   double *yaw, double *pitch) {
+    synthwave_city_init(&s, 1u);
+    swc_goto_view(&s, 3);
+    ArcadeInput in = fingers(2, a0[0], a0[1], b0[0], b0[1]);
+    run(4, &in);
+    double yaw0 = s.cam.yaw, pitch0 = s.cam.pitch;
+    in = fingers(2, a1[0], a1[1], b1[0], b1[1]);
+    synthwave_city_step(&s, &in, ARC_DT);
+    *yaw = swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU);
+    *pitch = s.cam.pitch - pitch0;
+}
+
+static void test_either_finger_looks_in_flight_while_the_other_one_boosts(void) {
+    const float a[2] = {400.0f, 300.0f}, b[2] = {900.0f, 300.0f};
+    const float a_moved[2] = {460.0f, 330.0f}, b_moved[2] = {960.0f, 330.0f};
+    double yaw1, pitch1, yaw2, pitch2, yaw0, pitch0;
+    flight_two_finger_move(a, b, a_moved, b, &yaw1, &pitch1); /* the first drags, the second boosts */
+    CHECK(yaw1 < -0.1 && fabs(pitch1) > 0.05);
+    flight_two_finger_move(a, b, a, b_moved, &yaw2, &pitch2); /* the second drags, the first rests */
+    CHECK_NEAR(yaw2, yaw1, 1e-9);                             /* the boost finger looks just as well */
+    CHECK_NEAR(pitch2, pitch1, 1e-9);
+    flight_two_finger_move(a, b, a, b, &yaw0, &pitch0);
+    CHECK(fabs(yaw0) < 1e-9 && fabs(pitch0) < 1e-9); /* and two still fingers look at nothing */
+}
+
+static void test_two_fingers_dragged_together_look_no_faster_than_one(void) {
+    const float a[2] = {400.0f, 300.0f}, b[2] = {900.0f, 300.0f};
+    const float a_moved[2] = {460.0f, 300.0f}, b_moved[2] = {960.0f, 300.0f};
+    double yaw_one, pitch_one, yaw_both, pitch_both, yaw_big, pitch_big;
+    flight_two_finger_move(a, b, a_moved, b, &yaw_one, &pitch_one);
+    flight_two_finger_move(a, b, a_moved, b_moved, &yaw_both, &pitch_both);
+    CHECK_NEAR(yaw_both, yaw_one, 1e-9);
+    const float a_small[2] = {420.0f, 300.0f}, b_big[2] = {1000.0f, 300.0f};
+    flight_two_finger_move(a, b, a_small, b_big, &yaw_big, &pitch_big); /* the one that moved more looks */
+    CHECK(yaw_big < yaw_one - 0.05);
+    CHECK_NEAR(yaw_big / yaw_one, 100.0 / 60.0, 0.02);
+}
+
+static void test_a_second_finger_that_lands_in_flight_does_not_make_the_view_jump(void) {
+    synthwave_city_init(&s, 1u);
+    swc_goto_view(&s, 3);
+    ArcadeInput in = fingers(1, 400.0f, 300.0f, 0.0f, 0.0f);
+    run(4, &in);
+    double yaw0 = s.cam.yaw, pitch0 = s.cam.pitch;
+    in = fingers(2, 400.0f, 300.0f, 1000.0f, 100.0f); /* it lands far from the first one */
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK_NEAR(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU), 0.0, 1e-9);
+    CHECK_NEAR(s.cam.pitch, pitch0, 1e-9);
+    in.aim2_x += 50.0f; /* from there it drags like any finger */
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU) < -0.05);
+}
+
+static void test_the_second_finger_does_not_look_on_the_tour(void) {
+    synthwave_city_init(&s, 1u);
+    ArcadeInput in = fingers(2, 400.0f, 300.0f, 900.0f, 300.0f); /* two fingers there pinch, never pan */
+    run(4, &in);
+    double yaw0 = s.cam.yaw;
+    in.aim2_y += 60.0f; /* the second drags sideways of the pinch axis: no pan */
+    run(1, &in);
+    CHECK(s.touring);
+    CHECK_NEAR(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU), 0.0, 0.02); /* (the drone's own drift is tiny) */
+}
+
+static void test_b_goes_back_to_the_tour_and_does_nothing_on_it(void) {
+    synthwave_city_init(&s, 1u);
+    ArcadeInput in = idle();
+    in.typed = 'b';
+    run(1, &in);
+    CHECK(s.touring && s.rig.phase == SWC_PHASE_TOUR); /* already there: not a toggle */
+    swc_goto_view(&s, 2);
+    CHECK(!s.touring);
+    run(1, &in);
+    CHECK(s.touring); /* on its way back */
+    in.typed = 'B';
+    run(1, &in);
+    CHECK(s.touring);
+}
+
+static void test_a_double_tap_may_land_further_from_the_first_than_a_double_click(void) {
+    /* the web version's reach is 40 CSS pixels: 72 design units for a finger, 40 pixels for a mouse */
+    for (int touches = 0; touches < 2; touches++) {
+        synthwave_city_init(&s, 1u);
+        for (int tap = 0; tap < 2; tap++) {
+            ArcadeInput in = fingers(touches, 300.0f + 55.0f * (float)tap, 200.0f, 0.0f, 0.0f);
+            in.fire = true;
+            run(2, &in);
+            in.fire = false;
+            in.touches = 0;
+            run(4, &in);
+        }
+        CHECK(touches == 1 ? !s.touring : s.touring);
+    }
+}
+
+static void test_a_finger_may_jump_further_in_one_frame_than_a_mouse(void) {
+    /* a jump is clamped at 300 CSS pixels (540 design units for a finger): 500 units still turn all the way
+     */
+    synthwave_city_init(&s, 1u);
+    swc_place_camera(&s, s.views[3].x, 600.0, s.views[3].z, 0.0, 0.0); /* level, so a look up has room */
+    double yaw0 = s.cam.yaw;
+    ArcadeInput in = fingers(1, 400.0f, 300.0f, 0.0f, 0.0f);
+    run(2, &in);
+    in.aim_x += 500.0f;
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK_NEAR(swc_wrap_delta(s.cam.yaw, yaw0, SWC_TAU), -500.0 * 0.0025, 0.01);
+    in.aim_x += 5000.0f; /* a glitch of the screen's driver: held to the clamp */
+    double yaw1 = s.cam.yaw;
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK_NEAR(swc_wrap_delta(s.cam.yaw, yaw1, SWC_TAU), -540.0 * 0.0025, 0.01);
+    in.aim_y -= 5000.0f; /* the same upwards */
+    double pitch1 = s.cam.pitch;
+    synthwave_city_step(&s, &in, ARC_DT);
+    CHECK_NEAR(s.cam.pitch - pitch1, 540.0 * 0.0025, 0.01);
+}
+
 /* The next three tests are what the hub relies on when it runs the game behind its menu (see
  * synthwave_city_session.h): while the menu is up it feeds empty input, and the pointer reads (0, 0). */
 
@@ -630,6 +929,22 @@ int main(void) {
     RUN(test_the_double_click_asks_for_the_mouse_and_a_grabbed_tour_pans_only_with_a_button);
     RUN(test_a_new_city_keeps_the_grab);
     RUN(test_dragging_looks_around_without_a_jump);
+    RUN(test_a_finger_drag_pans_the_tour_and_does_not_fly);
+    RUN(test_a_finger_in_flight_flies_and_a_second_one_boosts);
+    RUN(test_a_finger_drag_in_flight_looks);
+    RUN(test_two_finger_taps_take_over_with_the_web_versions_slop);
+    RUN(test_a_second_finger_makes_it_no_tap);
+    RUN(test_a_double_tap_may_land_further_from_the_first_than_a_double_click);
+    RUN(test_a_finger_may_jump_further_in_one_frame_than_a_mouse);
+    RUN(test_a_finger_never_asks_for_the_mouse);
+    RUN(test_pinching_zooms_the_lens_on_the_tour);
+    RUN(test_pinching_does_not_pan);
+    RUN(test_a_finger_that_lifts_while_another_stays_does_not_make_the_view_jump);
+    RUN(test_either_finger_looks_in_flight_while_the_other_one_boosts);
+    RUN(test_two_fingers_dragged_together_look_no_faster_than_one);
+    RUN(test_a_second_finger_that_lands_in_flight_does_not_make_the_view_jump);
+    RUN(test_the_second_finger_does_not_look_on_the_tour);
+    RUN(test_b_goes_back_to_the_tour_and_does_nothing_on_it);
     RUN(test_an_idle_host_leaves_the_drone_flying);
     RUN(test_a_lone_space_press_hands_the_camera_back_to_the_drone);
     RUN(test_the_click_that_takes_the_camera_does_not_turn_it);

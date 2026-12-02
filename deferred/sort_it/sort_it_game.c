@@ -33,6 +33,8 @@ static GameResult play(const GameContext *ctx) {
     static sort_it_State s;
     sort_it_init(&s, ctx->seed);
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(
+        TOUCH_SCHEME_POINTER); /* a tap on a bar picks it: no stick or buttons over the bars */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

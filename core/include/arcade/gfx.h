@@ -10,6 +10,7 @@
 #include "arcade/game.h"
 #include "arcade/input.h"
 #include "arcade/sandbox.h"
+#include "arcade/touch.h"
 #include "raylib.h"
 
 /* ---- Neon palette (use these so every game looks like it belongs to the hub) ---- */
@@ -108,6 +109,88 @@ bool arcade_is_fullscreen(void);
 /* Called by arcade_frame_begin / gfx_text: */
 Vector2 arcade_view_snap(Vector2 p); /* a design position moved to the nearest window pixel (crisp text) */
 void gfx_text_frame_begin(void);     /* drops font atlases made for another scale */
+
+/* Where the program keeps its files (scores, progress): the folder of the executable on a computer, the app's
+ * private folder on Android. Works before arcade_gfx_init(). */
+const char *arcade_default_data_dir(void);
+
+/* ---- Touch screens (Android) ----
+ *
+ * A phone has no keyboard and no mouse. Inside a game loop nothing changes for the game: arcade_poll() turns
+ * the virtual stick (bottom left), the action button (bottom right) and every other finger into the same
+ * ArcadeInput as before (move_x/move_y, action, aim_x/aim_y, fire ...), "back" leaves the game, and the
+ * keyboard button shows an on-screen keyboard whose letters arrive as ArcadeInput.typed. Rules and tests:
+ * arcade/touch.h and arcade/osk.h. A game can ignore all of this.
+ *
+ * The hub reads keys through arcade_key_pressed() / arcade_text_char() instead of IsKeyPressed() /
+ * GetCharPressed(), so the same screens work with a finger. On a computer the touch UI is off, unless the
+ * environment variable ARCADE_TOUCH_UI=1 is set (the left mouse button is then one finger: a way to try it).
+ */
+/* True on a touch screen: screens may show touch-friendly hints. */
+bool arcade_touch_ui(void);
+/* Which virtual controls the loop that is about to run shows (arcade/touch.h): every loop starts with the
+ * stick and the action button (arcade_loop_begin resets it), and a game whose moves are "one step left /
+ * right" asks for TOUCH_SCHEME_LEFT_RIGHT right after arcade_loop_begin(), and a menu that is all taps asks
+ * for TOUCH_SCHEME_POINTER (nothing but "back" on top of it). Nothing happens on a computer. */
+void arcade_touch_scheme(TouchScheme scheme);
+/* The hub lends one of its screens to a game's virtual controls (the city it lets you fly): true shows them
+ * (ask for a scheme and soft keys as a game does, every frame if they change), and "back" is then a single
+ * tap that presses KEY_ESCAPE; false gives the screen back to the hub's own taps. The fingers that are down
+ * at the change are not presses. Nothing happens on a computer. */
+void arcade_touch_controls(bool on);
+/* True when a tap at (x, y) in design units would be taken by a tap zone (arcade_touch_key_zone), as the last
+ * drawn frame laid them out: a screen that reacts to taps anywhere else asks this first. False on a computer.
+ */
+bool arcade_touch_zone_at(float x, float y);
+/* Soft keys: small lettered round buttons on the right edge, one per character of `keys` (at most 4, the
+ * first is the lowest: "RUC"), that type that character when tapped, with no keyboard on the screen. A game
+ * whose hotkeys matter (R = retry, P = pause) asks for them right after arcade_loop_begin(); every loop
+ * starts with none. They arrive as ArcadeInput.typed, exactly like the key on a computer, so the game reads
+ * nothing new. Works with every scheme; nothing happens on a computer. */
+void arcade_touch_keys(const char *keys);
+/* IsKeyPressed(), or a tap on a zone registered for that key, or the on-screen keyboard's Enter/Backspace.
+ * KEY_ESCAPE is also pressed by the Android back key. */
+bool arcade_key_pressed(int key);
+/* The next typed character (GetCharPressed(), or the on-screen keyboard); 0 = none. */
+int arcade_text_char(void);
+/* Call while drawing: a tap inside r (design units) counts as pressing `key` in the next frame. The zones
+ * are forgotten at every arcade_frame_begin(). */
+void arcade_touch_key_zone(Rectangle r, int key);
+/* Shows or hides the on-screen keyboard (arcade_flush_input closes it). */
+void arcade_osk_open(bool open);
+bool arcade_osk_is_open(void);
+/* The keyboard's top edge in design units: keep what must stay visible above it. */
+float arcade_osk_top(void);
+
+/* ---- Tilt (a phone's accelerometer) ----
+ *
+ * A game that is steered by tilting the device (Post It) asks for it right after arcade_loop_begin(), the way
+ * it asks for a touch scheme: every loop starts without it, and the sensor is only running while a game wants
+ * it (it drains the battery, and the app stops it on its own when it is not in front). Nothing on a computer
+ * has an accelerometer, so there arcade_tilt_use() says no and the game keeps its keyboard and mouse; the
+ * environment variable ARCADE_ACCEL_SIM=1 makes up a phone that is rocked slowly, to try a game's tilt and to
+ * smoke-test it. The maths (which edge is low, relative to how the phone was held a moment ago) is in
+ * arcade/accel.h. */
+/* Asks for the tilt (true) or lets it go (false). True when it will be delivered: the device has an
+ * accelerometer (or the simulation is on). The pose held when it is asked for is "level". */
+bool arcade_tilt_use(bool on);
+/* The tilt now, in g: x > 0 when the screen's right edge is the low side, y > 0 when its top edge is (0.5 =
+ * 30 degrees, each axis -1..1). False until the first reading after arcade_tilt_use() (a few frames), and
+ * when the tilt is not in use. It is (0, 0) for half a second after arcade_tilt_use() and after
+ * arcade_tilt_recentre(), while the hand settles. */
+bool arcade_tilt(float *x, float *y);
+/* The pose held now is level (a pause ends, the player moved). The app does this itself when it comes back to
+ * the front. */
+void arcade_tilt_recentre(void);
+
+/* Smoke tests only: the made-up phone (ARCADE_ACCEL_SIM) switched on or off. */
+void arcade_tilt_test_sim(bool on);
+
+/* Smoke tests only: the touch UI is on, the fingers are the ones given here (ids as a phone would number
+ * them) and arcade_poll() reads them instead of the monkey, like on a real device. */
+void arcade_touch_test_begin(void);
+void arcade_touch_test_fingers(const TouchPoint *pts, int n);
+void arcade_touch_test_end(void);
 
 /* ---- Audio (optional: every game must still work silently) ---- */
 bool arcade_audio_ready(void); /* false in smoke runs and on machines without a sound device */

@@ -5,7 +5,7 @@
 Scope: this folder only. Repo rules: `../../AGENTS.md`. Game contract: `../AGENTS.md`. Design brief: `GAME.md`. Owner: Leader
 
 ## Overview
-Post It: tilt the world with the pointer offset, glue post-its to your cluster, dodge viruses; score = cluster blocks. Rules and status: `GAME.md`.
+Post It: tilt the world with the pointer offset (or, on a phone, by tilting the phone), glue post-its to your cluster, dodge viruses; score = cluster blocks. Rules and status: `GAME.md`.
 
 ## Key Files
 - `post_it_logic.[ch]`: pure rules (no raylib), state struct, `init/init_sized/step/is_over/score`
@@ -22,7 +22,7 @@ Post It: tilt the world with the pointer offset, glue post-its to your cluster, 
 ## Code style & conventions
 - `1 <= blockn <= PI_MAX_BLOCKS (256)`; reaching 256 ends the game (`capped`). Arrays are only indexed below `blockn` / `PI_GREENS` / `PI_REDS`.
 - Evaluation order matters: all greens (move, then grab test with `blockn` re-read each pass), then all viruses. Items always stay within x in [-16, W+16], y in [-16, H+16].
-- Tilt mapping is a pure function (pointer offset / 240, keys override); with zero tilt the world is frozen. Pause toggles on click or P and freezes the logic.
+- Tilt mapping is a pure function (pointer offset / 240, keys override); with zero tilt the world is frozen. A phone's tilt (`post_it_set_device_tilt`, fed from `arcade_tilt()` in `play()`) replaces the pointer while it is valid, and only held keys beat it; the front-end asks for it with `arcade_tilt_use(true)` and gives it back at the end of `play()`. With the tilt in use the touch scheme is `POINTER` + soft key P, and a tap does not pause (P does; a tap resumes, and the pose held then is level again: `arcade_tilt_recentre()`). Pause toggles on click or P and freezes the logic.
 - Portrait playfield: logic works in playfield-local coordinates (`arcade/playfield.h`); `post_it_init_sized(s, seed, w, h)` lets tests use 480 x 800 so the original spec vectors apply.
 - Per-tick constants of the original 50 Hz game are scaled by `k = dt * 50`.
 - Logic never plays sound: it exposes event counters and the front-end compares them frame to frame.

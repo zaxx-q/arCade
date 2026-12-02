@@ -25,6 +25,7 @@ Rotate mirrors so the beam hits every target. Rules and status: `GAME.md`.
 - Always call `laser_mirrors_recompute()` after changing any tile; never edit `beam[][]` or `lit[][]` by hand.
 - Levels live in the `k_levels` table (name, hint, `par`, 8 rows of 14 characters). Every level must start unsolved, have exactly ONE solution and a `par` equal to the true minimum number of clicks: `tests/test_laser_mirrors.c` checks all of this with `laser_mirrors_solve()`, so adding a level means adding a table entry and raising `LM_LEVEL_COUNT`, and the existing tests cover it. At most `LM_MAX_ROT` rotatable mirrors per level (the solver tries every combination).
 - The visited-bit check in `trace` is what prevents infinite loops: do not remove it.
+- Touch (Android): `TOUCH_SCHEME_POINTER` (a tap on a mirror; a stick would cover the board's corner) and one soft key, `arcade_touch_keys("R")`, which arrives as `ArcadeInput.typed`. A 16:9 screen puts the soft key over a sliver of the board's right edge; a wider one puts it beside the board.
 - Test: `ctest --preset logic -R "^laser_mirrors\."`
 - Follow the game contract in `../AGENTS.md` (loop pattern, determinism, fixed arrays, `finished` semantics).
 

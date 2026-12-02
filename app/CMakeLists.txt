@@ -6,7 +6,23 @@ if(NOT "synthwave_city" IN_LIST ARCADE_REGISTERED_IDS)
   message(FATAL_ERROR "app/backdrop.c needs the game 'synthwave_city' (games/ or deferred/): it is the hub's backdrop")
 endif()
 
-add_executable(arCade main.c screens.c backdrop.c smoke.c online.c "${ARCADE_REGISTRY_SOURCE}")
+set(ARCADE_APP_SOURCES main.c screens.c backdrop.c smoke.c online.c "${ARCADE_REGISTRY_SOURCE}")
+if(ANDROID)
+  # Android starts a NativeActivity, which loads a shared library and calls into it: the hub is libarcade.so
+  # (android.app.lib_name = "arcade" in android/AndroidManifest.xml) and its main() is called by raylib's
+  # android_main(). tools/build_apk.sh packs the library into the .apk.
+  add_library(arCade SHARED ${ARCADE_APP_SOURCES})
+  set_target_properties(arCade PROPERTIES OUTPUT_NAME arcade LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+  # ANativeActivity_onCreate is the entry point Android looks for. It lives in native_app_glue, which raylib
+  # compiled into libraylib.a: a linker takes an object out of a static library only when something needs it,
+  # and nothing in our code does, so it is asked for by name (this is what raylib's own examples do).
+  # The page size flags make every segment 16 KB aligned, which Android 15+ devices with 16 KB pages require
+  # (NDK r28 does this by itself; the flags keep an older NDK correct). Release builds are stripped.
+  target_link_options(arCade PRIVATE -u ANativeActivity_onCreate -Wl,-z,max-page-size=16384
+                      -Wl,-z,common-page-size=16384 $<$<CONFIG:Release>:-Wl,--strip-all>)
+else()
+  add_executable(arCade ${ARCADE_APP_SOURCES})
+endif()
 target_link_libraries(arCade PRIVATE arcade_gfx)
 foreach(_id IN LISTS ARCADE_REGISTERED_IDS)
   target_link_libraries(arCade PRIVATE game_${_id})
@@ -24,14 +40,27 @@ option(ARCADE_ONLINE_BUNDLE_CURL "Online leaderboard: build libcurl from source 
 set(ARCADE_ONLINE_URL "https://arcade-leaderboard.zaxx-q.workers.dev" CACHE STRING
     "Server of the online leaderboard (https://host; the ARCADE_ONLINE_URL environment variable overrides it)")
 
+# Online on Android: the NDK has no libcurl and no TLS library, so libcurl is always the bundled one there, with
+# mbedTLS built from source (cmake/ArcadeCurl.cmake). The phone's own certificate folder is not readable by an
+# app, so the trusted certificates ship inside the program (assets/certs/cacert.pem) and net_curl.c hands them to
+# libcurl (ARCADE_CURL_EMBEDDED_CA). The manifest asks for android.permission.INTERNET, the only permission.
+# docs/ANDROID.md has the details.
+if(ANDROID AND NOT ARCADE_ONLINE STREQUAL "OFF")
+  set(ARCADE_ONLINE_BUNDLE_CURL ON)
+endif()
+
 set(ARCADE_CURL_DEFS "") # compile definitions of every target that builds net_curl.c (empty = no libcurl)
 set(ARCADE_CURL_DESC "")
 if(NOT ARCADE_ONLINE STREQUAL "OFF")
   if(ARCADE_ONLINE_BUNDLE_CURL)
     include(ArcadeCurl) # stops with an error when it cannot: a release must never silently lose the Online tab
-    set(ARCADE_CURL_DESC "libcurl ${ARCADE_CURL_VERSION}, built in (static)")
+    set(ARCADE_CURL_DESC "libcurl ${ARCADE_CURL_VERSION}, built in (static, TLS: ${ARCADE_CURL_TLS_USED})")
     set(ARCADE_CURL_DEFS ARCADE_HAVE_CURL=1)
-    if(NOT WIN32) # no certificate store of its own there: net_curl.c looks for the system's when it runs
+    if(ARCADE_CURL_TLS_USED STREQUAL "mbedtls")
+      # no certificate store of its own, and none to count on (Android): the list ships inside the program
+      list(APPEND ARCADE_CURL_DEFS ARCADE_CURL_EMBEDDED_CA=1)
+    elseif(NOT ARCADE_CURL_TLS_USED STREQUAL "schannel")
+      # no certificate store of its own there: net_curl.c looks for the system's file when it runs
       list(APPEND ARCADE_CURL_DEFS ARCADE_CURL_NEEDS_CA_BUNDLE=1)
     endif()
   else()
@@ -52,18 +81,20 @@ if(ARCADE_CURL_DEFS)
   target_link_libraries(arCade PRIVATE CURL::libcurl)
   target_compile_definitions(arCade PRIVATE ${ARCADE_CURL_DEFS})
   message(STATUS "Online leaderboard: ${ARCADE_CURL_DESC}, server ${ARCADE_ONLINE_URL}")
-  # Developer tool: runs the real client code against a real server (not part of ctest: it needs a network).
-  add_executable(arcade_online_probe online_probe.c net_curl.c)
-  target_link_libraries(arcade_online_probe PRIVATE arcade_core CURL::libcurl)
-  target_compile_definitions(arcade_online_probe PRIVATE ${ARCADE_CURL_DEFS})
-  arcade_apply_warnings(arcade_online_probe)
-  # The player's side of it (opt-in, what is remembered and forgotten), tested without a network.
-  add_executable(test_online ../tests/test_online.c online.c net_curl.c)
-  target_include_directories(test_online PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/tests)
-  target_compile_definitions(test_online PRIVATE ${ARCADE_CURL_DEFS} ARCADE_ONLINE_DEFAULT_URL="http://127.0.0.1:9")
-  target_link_libraries(test_online PRIVATE arcade_core CURL::libcurl)
-  arcade_apply_warnings(test_online)
-  add_test(NAME app.online COMMAND test_online)
+  if(NOT ANDROID) # programs that run on this computer: not for a phone's build
+    # Developer tool: runs the real client code against a real server (not part of ctest: it needs a network).
+    add_executable(arcade_online_probe online_probe.c net_curl.c)
+    target_link_libraries(arcade_online_probe PRIVATE arcade_core CURL::libcurl)
+    target_compile_definitions(arcade_online_probe PRIVATE ${ARCADE_CURL_DEFS})
+    arcade_apply_warnings(arcade_online_probe)
+    # The player's side of it (opt-in, what is remembered and forgotten), tested without a network.
+    add_executable(test_online ../tests/test_online.c online.c net_curl.c)
+    target_include_directories(test_online PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(test_online PRIVATE ${ARCADE_CURL_DEFS} ARCADE_ONLINE_DEFAULT_URL="http://127.0.0.1:9")
+    target_link_libraries(test_online PRIVATE arcade_core CURL::libcurl)
+    arcade_apply_warnings(test_online)
+    add_test(NAME app.online COMMAND test_online)
+  endif()
 elseif(ARCADE_ONLINE STREQUAL "OFF")
   message(STATUS "Online leaderboard: off (ARCADE_ONLINE=OFF)")
 else()

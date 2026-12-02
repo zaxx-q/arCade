@@ -25,8 +25,8 @@ Pixel mini-golf: 25 hand-made courses, three strikes per attempt, freeze the bal
 ## Code style & conventions
 - The engine is fixed-step: one `gritty_golf_step()` call is exactly one engine tick (1/60 s = `ARC_DT`). `dt` is ignored on purpose. Never feed it a different step size.
 - Layout rectangles come from ONE function each (`gritty_golf_rect_*`), used by both the drawing and the click handling. Change them there, nowhere else.
-- ESC always goes to the hub (the arCade loop owns it). Stage select is `L` or the on-canvas button. Finish is `F` or the panel button and needs a second press within `GG_FINISH_CONFIRM_FRAMES`.
-- Score = engine `Save_Score` (1000 per cleared level - 40 per best stroke - 2 per best second, min 0): higher is better. `finished` is true only when the player finished AND `score > 0`.
+- ESC always goes to the hub (the arCade loop owns it). Stage select is `L` or the on-canvas button. There is no finish or submit button: the score goes to the hub however the player leaves (Esc, a phone's Back, the ending screen).
+- Score = engine `Save_Score` (1000 per cleared level - 40 per best stroke - 2 per best second, min 0): higher is better. `play()` returns `gritty_golf_score_to_send()` (the profile's score when it is above the best one already handed over, else 0) and `finished = score > 0`, then `gritty_golf_mark_sent()` (kept in `<profile>.sent`): a visit that changes nothing records nothing, a visit that improved the score records it whatever the exit, and a score that was not recorded because the app was killed goes in at the next visit.
 - Persistence: only through `gritty_golf_open_profile()` under `ctx->data_dir` (`gritty_save_<player>.dat`). An empty save path means "never touch the disk": tests and smoke runs rely on it.
 - Determinism: keep `-ffp-contract=off` on the logic target (see `CMakeLists.txt`). The replay solutions in `tests/gg/solutions.h` depend on it.
 - The hub owns the audio device: no `InitAudioDevice`/`CloseAudioDevice`/`SetMasterVolume` here; guard with `arcade_audio_ready()`.

@@ -1,11 +1,14 @@
 /* Synthwave City - GPU helpers: shader programs, render targets and the two meshes every pass draws with.
- * Everything goes through rlgl, so the code runs on whatever OpenGL 3.3 context raylib created. */
+ * Everything goes through rlgl, so the code runs on whatever OpenGL 3.3 (or OpenGL ES 3.0) context raylib
+ * created. The shaders are written as GLSL 3.30; on an ES 3.0 context (Android) their text is converted when
+ * the program is built (swc_glsl.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "raylib.h"
 #include "rlgl.h"
+#include "swc_glsl.h"
 #include "swc_gpu.h"
 
 /* ------------------------------------------------------------------ programs */
@@ -36,6 +39,14 @@ bool swc_prog_build(SwcProg *p, const char *label, const char *const *vs, int vs
     memset(p, 0, sizeof(*p));
     char *v = join_parts(vs, vs_n);
     char *f = join_parts(fs, fs_n);
+    if (rlGetVersion() == RL_OPENGL_ES_30) { /* a phone: GLSL ES 3.00 spells the version line differently */
+        char *v_es = swc_glsl_es300(v);
+        char *f_es = swc_glsl_es300(f);
+        free(v);
+        free(f);
+        v = v_es;
+        f = f_es;
+    }
     if (v != NULL && f != NULL)
         p->id = rlLoadShaderProgram(v, f);
     free(v);

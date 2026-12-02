@@ -170,6 +170,7 @@ static GameResult play(const GameContext *ctx) {
                                        "From the 10th star on you",
                                        "have 15 s per round."};
     arcade_loop_begin(ctx);
+    arcade_touch_scheme(TOUCH_SCHEME_POINTER); /* a tap on a star: no stick or buttons over the field */
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;

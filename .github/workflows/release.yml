@@ -1,5 +1,6 @@
-# Every push to main that passes the FULL checks becomes a GitHub Release (Linux + Windows downloads).
-# Each download is ONE executable (no zip, no tar): assets/ and the license texts are compiled into it.
+# Every push to main that passes the FULL checks becomes a GitHub Release (Linux + Windows + Android downloads).
+# Linux and Windows are ONE executable each (no zip, no tar): assets/ and the license texts are compiled into it.
+# Android is one signed .apk (android.yml, signed with the release key from the repository secrets).
 # Manual run: Actions -> Release -> Run workflow (choose bump, prerelease, dry run).
 # Versions come from git tags + Conventional Commits (tools/next_version.sh). This workflow NEVER commits.
 name: Release
@@ -161,8 +162,22 @@ jobs:
           path: dist/arCade-v*-windows-x86_64.exe
           if-no-files-found: error
 
+  build-android:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      release: true
+    # Named one by one on purpose (never `secrets: inherit`): these four are the only secrets the build can see.
+    secrets:
+      ARCADE_KEYSTORE_B64: ${{ secrets.ARCADE_KEYSTORE_B64 }}
+      ARCADE_KEYSTORE_PASSWORD: ${{ secrets.ARCADE_KEYSTORE_PASSWORD }}
+      ARCADE_KEY_ALIAS: ${{ secrets.ARCADE_KEY_ALIAS }}
+      ARCADE_KEY_PASSWORD: ${{ secrets.ARCADE_KEY_PASSWORD }}
+
   publish:
-    needs: [version, build-linux, build-windows]
+    needs: [version, build-linux, build-windows, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the tag and the release
