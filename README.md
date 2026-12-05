@@ -74,8 +74,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
         <img src="docs/screenshots/echo_maze.png" width="380" alt="Screenshot Echo Maze"/>
       </a>
       <p align="left">
-        Maze-nya gelap. Tekan Space untuk mengirim pulse sonar yang menerangi sebentar dinding-dinding yang terlihat langsung dari posisimu. Capai pintu keluar dengan pulse sesedikit mungkin.<br/>
-        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak, Space untuk pulse.
+        Maze-nya gelap dan ada 6 level. Space mengirim ping sonar yang menerangi dinding yang terlihat langsung (lalu tinggal samar sebagai peta), tapi tiap ping memakai baterai dan pemburu buta berlari ke arah suaranya. Cari baterai di jalan buntu, dengarkan langkah kaki, dan capai pintu keluar.<br/>
+        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak, Space untuk ping sonar.
       </p>
     </td>
     <td width="50%" align="center">
@@ -106,8 +106,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
         <img src="docs/screenshots/absorb_grow.png" width="380" alt="Screenshot Absorb &amp; Grow"/>
       </a>
       <p align="left">
-        Serap blob yang lebih kecil untuk menambah massa, dan hindari yang lebih besar. Blob baru mengikuti ukuranmu saat ini, dan gerakanmu makin lambat seiring kamu membesar.<br/>
-        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak.
+        Telan blob yang jelas lebih kecil, lari dari yang jelas lebih besar. Dunianya tak berujung dan kameranya zoom out tiap kali kamu masuk tahap baru (5 tahap), saat blob yang lebih besar muncul dari tepi layar. Di tahap terakhir, telan Maw untuk menang. Hati-hati dengan duri.<br/>
+        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak, Space untuk dash.
       </p>
     </td>
   </tr>
@@ -140,8 +140,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
         <img src="docs/screenshots/time_shooter.png" width="380" alt="Screenshot Time Shooter"/>
       </a>
       <p align="left">
-        Waktu hanya berjalan saat kamu bergerak atau menembak. Kalau diam, musuh dan peluru membeku di tempat, jadi kamu punya waktu untuk merencanakan setiap langkah.<br/>
-        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak, mouse untuk membidik, klik kiri untuk menembak.
+        Waktu hanya berjalan saat kamu bergerak atau menembak. Kalau diam, musuh dan peluru membeku di tempat, jadi setiap langkah adalah keputusan. Empat jenis musuh, wave demi wave, amunisi terbatas, pickup, dan Stasis untuk membekukan dunia sepenuhnya.<br/>
+        <b>Kontrol:</b> WASD atau tombol panah untuk bergerak, mouse untuk membidik, klik kiri untuk menembak, Space untuk Stasis.
       </p>
     </td>
     <td width="50%" align="center">

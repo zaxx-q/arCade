@@ -202,12 +202,12 @@ Jalankan pengecekan ini untuk memverifikasi setiap layer proyek di lokal:
 
 | Game (`id`)   | Folder                 | Pemilik                    | Status                                                                     |
 | ------------- | ---------------------- | -------------------------- | -------------------------------------------------------------------------- |
-| Time Shooter  | `deferred/time_shooter/`  | Member 1                   | Mekanik inti jalan (slow-motion, wave, shake)                              |
-| Echo Maze     | `deferred/echo_maze/`     | Member 2                   | Mekanik inti jalan (generator rekursif, pulse sonar, line of sight)        |
+| Time Shooter  | `deferred/time_shooter/`  | Member 1                   | Jalan (slow-motion + Stasis, 4 jenis musuh, wave, amunisi, pickup, combo)  |
+| Echo Maze     | `deferred/echo_maze/`     | Member 2                   | Jalan (6 level, sonar dengan baterai, pemburu yang mendengar ping, nyawa)  |
 | Laser Mirrors | `deferred/laser_mirrors/` | Member 3                   | Jalan (kampanye 12 level, par per level; solver membuktikan satu solusi per level) |
 | Ghost Loop    | `deferred/ghost_loop/`    | Member 4                   | Jalan (kampanye 6 level: dinding, banyak pad dan pintu, relay antar ghost; tanpa celah, dibuktikan flood fill) |
 | Beat Dodge & Catch | `games/beat_dodge/` | Member 5                | Jalan (dua mode, Dodge dan Catch, dipilih di layar pilih lagu; lagu dari MIDI, ribbon, close call, combo, health, musik sintesis, 3 kesulitan) |
-| Absorb & Grow | `deferred/absorb_grow/`   | Member 6 (+ editor laporan) | Mekanik inti jalan (aturan pertumbuhan, skala respawn predator)           |
+| Absorb & Grow | `deferred/absorb_grow/`   | Member 6 (+ editor laporan) | Jalan (dunia tak berujung dengan zoom, 6 jenis blob, 5 tahap, Maw, duri, dash) |
 | Sort It       | `deferred/sort_it/`       | Leader                     | Jalan (3 ronde, par dan benchmark algoritma)                               |
 | Sandbox       | `deferred/sandbox/`       | Leader                     | Jalan (falling-sand 34 elemen dengan suhu, ledakan dari percikan, uranium yang meleleh lalu kritis, dan lava yang membatu; engine-nya jalankan background menu)        |
 | Post It       | `deferred/post_it/`       | Leader                     | Jalan (miring dunia lewat mouse, gulusan post-it, virus, jeda)             |
