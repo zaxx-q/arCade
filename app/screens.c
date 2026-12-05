@@ -142,9 +142,11 @@ static void draw_in_column(const char *text, int x, int y, int size, int max_w, 
 
 /* ---------------------------------------------------------------- name entry */
 /* The hub starts without a name (main.c leaves app->player empty), and this screen does not let go until one
- * is typed, so nobody lands on the boards under a default. Later (N in the menu) a player who already has a
- * name may press Enter on an empty line to keep it. A name needs a visible character: spaces alone would show
- * as an empty row on the boards. */
+ * is accepted, so nobody lands on the boards under a default. At startup the field is filled with the name of
+ * last time (suggest_name), so a returning player only presses Enter; they can still edit or erase it. Later
+ * (N in the menu) a player who already has a name types a new one, or presses Enter on an empty line to keep
+ * the current one. A name needs a visible character: spaces alone would show as an empty row on the boards.
+ */
 #define NAME_NUDGE_SECS 0.7f /* how long the "a name is required" line stays red after an empty Enter */
 
 static bool has_visible_char(const char *s) {
@@ -167,10 +169,35 @@ static void copy_trimmed(char *dst, size_t cap, const char *src) {
     dst[n] = '\0';
 }
 
+/* The characters the name field accepts (plain ASCII; '|' separates the fields of scores.txt). */
+static bool name_char_ok(int c) {
+    return c >= 32 && c < 127 && c != '|';
+}
+
+/* The name the field starts with at startup: the player of the newest row of scores.txt, which the hub has
+ * already loaded (lb_last_player). The file is also a history, so no second file is needed, on the desktop
+ * and on Android alike: both read scores.txt from the data folder. "" when there is no usable name (a first
+ * start, or no finished run yet: only finished runs leave a row). */
+static void suggest_name(const AppState *app, char *out, size_t cap) {
+    char last[LB_NAME_LEN], clean[LB_NAME_LEN];
+    out[0] = '\0';
+    if (!lb_last_player(&app->lb, last, sizeof(last)))
+        return;
+    int n = 0;
+    for (int i = 0; last[i] != '\0' && n < (int)sizeof(clean) - 1; i++)
+        if (name_char_ok(
+                (unsigned char)last[i])) /* the same rule as typing: no odd bytes from a hand-edited file */
+            clean[n++] = last[i];
+    clean[n] = '\0';
+    if (has_visible_char(clean))
+        copy_trimmed(out, cap, clean);
+}
+
 /* With the on-screen keyboard open (it covers the bottom half) the panel moves up out of its way. */
 #define NAME_OSK_SHIFT (-150)
 
-static void draw_name_view(const AppState *app, const char *buf, float nudge, float t) {
+static void draw_name_view(const AppState *app, const char *buf, const char *suggestion, float nudge,
+                           float t) {
     const bool required = app->player[0] == '\0'; /* no name yet: an empty line cannot be accepted */
     const int dy = arcade_osk_is_open() ? NAME_OSK_SHIFT : 0;
     gfx_backdrop(t);
@@ -181,7 +208,10 @@ static void draw_name_view(const AppState *app, const char *buf, float nudge, fl
     char shown[LB_NAME_LEN + 2];
     snprintf(shown, sizeof(shown), "%s%s", buf, ((int)(t * 2.0f) & 1) ? "_" : " ");
     gfx_text_center(shown, ARC_SCREEN_W / 2, 352 + dy, 34, ARC_COL_YELLOW);
-    if (required)
+    if (required && suggestion[0] != '\0' && strcmp(buf, suggestion) == 0) /* last time's name, untouched */
+        gfx_text_center("welcome back: Enter to continue, or change the name", ARC_SCREEN_W / 2, 398 + dy, 15,
+                        ARC_COL_DIM);
+    else if (required)
         gfx_text_center("type a name to continue", ARC_SCREEN_W / 2, 398 + dy, 15,
                         nudge > 0.0f ? ARC_COL_RED : ARC_COL_DIM);
     else
@@ -195,8 +225,14 @@ static void draw_name_view(const AppState *app, const char *buf, float nudge, fl
 }
 
 Screen screen_name(AppState *app) {
-    char buf[LB_NAME_LEN] = ""; /* starts empty: typing replaces the current name */
-    int len = 0;
+    char buf[LB_NAME_LEN];        /* the field */
+    char suggestion[LB_NAME_LEN]; /* last time's name; "" when there is none or a name is already set */
+    suggestion[0] = '\0';
+    if (app->player[0] ==
+        '\0') /* startup: prefill. After N the field starts empty: typing replaces the name */
+        suggest_name(app, suggestion, sizeof(suggestion));
+    arc_strlcpy(buf, suggestion, sizeof(buf));
+    int len = (int)strlen(buf);
     float t = 0.0f;
     float nudge = 0.0f; /* seconds left of the red "type a name" line after Enter on an empty line */
     arcade_flush_input();
@@ -207,7 +243,7 @@ Screen screen_name(AppState *app) {
         if (nudge > 0.0f)
             nudge -= ARC_DT;
         for (int c = arcade_text_char(); c != 0; c = arcade_text_char())
-            if (c >= 32 && c < 127 && c != '|' && len < LB_NAME_LEN - 1) {
+            if (name_char_ok(c) && len < LB_NAME_LEN - 1) {
                 buf[len++] = (char)c;
                 buf[len] = '\0';
             }
@@ -224,7 +260,7 @@ Screen screen_name(AppState *app) {
         }
         backdrop_update(false, false, 0, 0);
         arcade_frame_begin();
-        draw_name_view(app, buf, nudge, t);
+        draw_name_view(app, buf, suggestion, nudge, t);
         arcade_frame_end();
     }
     return SCR_QUIT;
@@ -1324,6 +1360,7 @@ Screen screen_leaderboard(AppState *app) {
 /* ---------------------------------------------------------------- previews (smoke runner / screenshots) */
 const char *screens_preview_name(int which) {
     static const char *const names[PREVIEW_COUNT] = {"hub_name",
+                                                     "hub_name_back",
                                                      "hub_menu",
                                                      "hub_menu_sandbox",
                                                      "hub_archive",
@@ -1344,12 +1381,22 @@ const char *screens_preview_name(int which) {
 void screens_draw_preview(AppState *app, int which, float t) {
     switch (which) {
     case PREVIEW_NAME: {
-        /* the screen as it is at startup: no name yet, so one is required */
+        /* the screen at the first start ever: no name yet, so one is required */
         char kept[LB_NAME_LEN];
         arc_strlcpy(kept, app->player, sizeof(kept));
         app->player[0] = '\0';
         arcade_osk_open(true); /* only does something when the touch UI is on */
-        draw_name_view(app, "Ana", 0.0f, t);
+        draw_name_view(app, "", "", 0.0f, t);
+        arc_strlcpy(app->player, kept, sizeof(app->player));
+        break;
+    }
+    case PREVIEW_NAME_BACK: {
+        /* a later start: the field already holds the name of last time (Ana, the sample player) */
+        char kept[LB_NAME_LEN];
+        arc_strlcpy(kept, app->player, sizeof(kept));
+        app->player[0] = '\0';
+        arcade_osk_open(true);
+        draw_name_view(app, "Ana", "Ana", 0.0f, t);
         arc_strlcpy(app->player, kept, sizeof(app->player));
         break;
     }

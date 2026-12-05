@@ -90,6 +90,13 @@ int lb_best_of(const Leaderboard *lb, const char *key, const char *player);
  * row there. */
 int lb_rank_of(const Leaderboard *lb, const char *key, const char *player);
 
+/* The name of the player of the NEWEST row (the largest stamp; on a tie the later row in the file; a row
+ * with stamp 0 = unknown counts as the oldest), copied into out. Rows whose name is only spaces are skipped.
+ * Returns false (and out is "") when no row has a usable name. The hub uses it to prefill the name screen,
+ * because the file is also a history: the player who finished the last run is the player of last time.
+ * Only a finished run leaves a row, so a name that never played one is not remembered. */
+bool lb_last_player(const Leaderboard *lb, char *out, size_t size);
+
 /* Case-insensitive substring search over player names. Returns match count; indices go to out_idx. */
 int lb_find_player(const Leaderboard *lb, const char *needle, int *out_idx, int max);
 /* Exact (case-insensitive) name lookup. Requires lb_sort(lb, LB_SORT_NAME_ASC) first. -1 if absent. */

@@ -368,6 +368,31 @@ int lb_rank_of(const Leaderboard *lb, const char *key, const char *player) {
     return rank;
 }
 
+/* Does the name have at least one character that is not a space? */
+static bool has_visible_char(const char *s) {
+    for (; *s != '\0'; s++)
+        if (*s != ' ')
+            return true;
+    return false;
+}
+
+bool lb_last_player(const Leaderboard *lb, char *out, size_t size) {
+    int newest = -1;
+    for (int i = 0; i < lb->count; i++) {
+        if (!has_visible_char(lb->items[i].player))
+            continue;
+        /* >= : on equal stamps the row further down the file wins (it was added later) */
+        if (newest < 0 || lb->items[i].stamp >= lb->items[newest].stamp)
+            newest = i;
+    }
+    if (size > 0)
+        out[0] = '\0';
+    if (newest < 0 || size == 0)
+        return false;
+    arc_strlcpy(out, lb->items[newest].player, size);
+    return true;
+}
+
 int lb_find_player(const Leaderboard *lb, const char *needle, int *out_idx, int max) {
     int n = 0;
     for (int i = 0; i < lb->count && n < max; i++)
