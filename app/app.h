@@ -56,7 +56,8 @@ Screen screen_leaderboard(AppState *app);
 void screen_online_first_run(AppState *app); /* once, before the first screen, if online_first_run() */
 
 typedef enum ScreenPreview {
-    PREVIEW_NAME,
+    PREVIEW_NAME,         /* the first start ever: an empty field, a name is required */
+    PREVIEW_NAME_BACK,    /* a later start: the field holds the name of last time */
     PREVIEW_MENU,         /* archive closed: only the games from games/ */
     PREVIEW_MENU_SANDBOX, /* the same menu on the sand backdrop, with the vault */
     PREVIEW_ARCHIVE,      /* archive open, top of the list */

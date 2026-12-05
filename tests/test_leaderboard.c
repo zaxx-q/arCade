@@ -452,6 +452,77 @@ static void test_rank_of_matches_the_order_of_top_best(void) {
         CHECK_EQ_INT(lb_rank_of(&g_lb, "g", top[i].player), i + 1);
 }
 
+static void test_last_player_is_the_player_of_the_newest_row(void) {
+    char name[LB_NAME_LEN] = "stale";
+    lb_init(&g_lb);
+    CHECK(!lb_last_player(&g_lb, name, sizeof(name))); /* no scores yet: nothing to prefill */
+    CHECK_STR_EQ(name, "");
+
+    lb_add(&g_lb, "a", "ana", 10, 100);
+    lb_add(&g_lb, "a", "budi", 5, 300); /* the newest, although its score is the lowest */
+    lb_add(&g_lb, "b", "cici", 50, 200);
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "budi");
+
+    lb_sort(&g_lb, LB_SORT_SCORE_DESC); /* the order of the rows in memory does not matter, the stamp does */
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "budi");
+    lb_sort(&g_lb, LB_SORT_NAME_ASC);
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "budi");
+
+    lb_add(&g_lb, "a", "zed", 99, 0); /* stamp 0 = unknown time: never newer than a known one */
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "budi");
+}
+
+static void test_last_player_ties_blank_names_and_small_buffers(void) {
+    char name[LB_NAME_LEN];
+    lb_init(&g_lb);
+    lb_add(&g_lb, "a", "dina", 10, 0);
+    lb_add(&g_lb, "a", "eko", 20, 0); /* every stamp unknown: the row added last wins */
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "eko");
+
+    lb_add(&g_lb, "a", "fani", 30, 500);
+    lb_add(&g_lb, "b", "gita", 40, 500); /* same second: the later row wins */
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "gita");
+
+    lb_add(&g_lb, "c", "   ", 60, 900); /* a name of spaces only cannot be shown: skipped */
+    CHECK(lb_last_player(&g_lb, name, sizeof(name)));
+    CHECK_STR_EQ(name, "gita");
+
+    char tiny[4]; /* a small buffer gets a cut but terminated copy */
+    CHECK(lb_last_player(&g_lb, tiny, sizeof(tiny)));
+    CHECK_STR_EQ(tiny, "git");
+
+    lb_init(&g_lb);
+    lb_add(&g_lb, "a", "  ", 1, 1);
+    CHECK(!lb_last_player(&g_lb, name, sizeof(name))); /* only blank names: nothing usable */
+    CHECK_STR_EQ(name, "");
+}
+
+static void test_last_player_survives_save_and_load(void) {
+    /* the hub's whole trick: no extra file, the name comes back from scores.txt at the next start */
+    static Leaderboard reloaded;
+    char name[LB_NAME_LEN];
+    lb_init(&g_lb);
+    lb_add(&g_lb, "echo_maze", "Sari | Dewi", 120, 1700000000LL); /* '|' is sanitised when stored */
+    lb_add(&g_lb, "sort_it", "Made", 80, 1700000100LL);
+    lb_add(&g_lb, "echo_maze", "Made", 150, 1700000200LL);
+    lb_add(&g_lb, "echo_maze", "Ana Maria", 90, 1700000300LL);
+    CHECK(lb_save(&g_lb, TMP_FILE));
+    CHECK_EQ_INT(lb_load(&reloaded, TMP_FILE), 4);
+    CHECK(lb_last_player(&reloaded, name, sizeof(name)));
+    CHECK_STR_EQ(name, "Ana Maria"); /* spaces inside a name are kept */
+    remove(TMP_FILE);
+
+    CHECK_EQ_INT(lb_load(&reloaded, "definitely_missing_file.tmp"), -1); /* first start: no file at all */
+    CHECK(!lb_last_player(&reloaded, name, sizeof(name)));
+    CHECK_STR_EQ(name, "");
+}
+
 static void test_lb_sanitize(void) {
     char out[8];
     lb_sanitize(out, sizeof(out), "a|b\nc");
@@ -510,6 +581,9 @@ int main(void) {
     RUN(test_search_best);
     RUN(test_best_of_and_rank_of);
     RUN(test_rank_of_matches_the_order_of_top_best);
+    RUN(test_last_player_is_the_player_of_the_newest_row);
+    RUN(test_last_player_ties_blank_names_and_small_buffers);
+    RUN(test_last_player_survives_save_and_load);
     RUN(test_lb_sanitize);
     RUN(test_lb_parse_line);
     return TEST_SUMMARY();
