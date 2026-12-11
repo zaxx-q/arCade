@@ -6,7 +6,8 @@
 #include "arcade_test.h"
 #include "beat_catch_logic.h"
 
-static beat_catch_State g_s; /* ~34 KB: keep off the stack */
+static beat_catch_State g_s;     /* ~34 KB: keep off the stack */
+static beat_catch_State g_slide; /* the twin that plays with slide control */
 static bd_Song g_song;
 static bd_SongList g_list; /* ~544 KB */
 
@@ -353,6 +354,47 @@ static void test_the_human_speed_bot_clears_every_shipped_catch_chart(void) {
     CHECK(played >= 3);
 }
 
+/* Slide control moves the player by hovering instead of pressing keys; the rules read the lane only, so the
+ * same path through a chart must give the same lane at every tick and the same score at the end. */
+static void test_slide_control_catches_exactly_like_the_keys(void) {
+    int n = bd_songlist_load_assets("", &g_list);
+    static int8_t plan[BD_MAX_STEPS];
+    int played = 0;
+    for (int i = 0; i < n; i++)
+        for (int c = 0; c < g_list.songs[i].chart_count; c++) {
+            const bd_Chart *chart = &g_list.songs[i].charts[c];
+            if (chart->kind != BD_CHART_CATCH)
+                continue;
+            CHECK(bd_chart_plan(&g_list.songs[i], c, plan));
+            beat_catch_use_song(&g_s, &g_list.songs[i], c);
+            beat_catch_use_song(&g_slide, &g_list.songs[i], c);
+            bd_run_set_slide(&g_slide.run, true);
+            bool same_lane = true;
+            for (int k = 0; k < 60 * 400 && !beat_catch_is_over(&g_s); k++) {
+                ArcadeInput keys = idle();
+                int j = next_bead(&g_s);
+                int want =
+                    j < g_s.run.length ? plan[j] : g_s.run.lane; /* the human-speed path, but by teleport */
+                if (want != g_s.run.lane)
+                    keys.typed = (char)('1' + want);
+                ArcadeInput hover = idle(); /* the mouse hovers over the same lane: no button, no key */
+                hover.aim_x = bd_lane_x(g_s.run.lanes, want);
+                hover.aim_y = 300.0f;
+                beat_catch_step(&g_s, &keys, ARC_DT);
+                beat_catch_step(&g_slide, &hover, ARC_DT);
+                same_lane = same_lane && g_slide.run.lane == g_s.run.lane;
+            }
+            CHECK(same_lane);
+            CHECK(g_s.run.won && g_slide.run.won);
+            CHECK_EQ_INT(g_slide.points, g_s.points);
+            CHECK_EQ_INT(g_slide.missed, g_s.missed);
+            CHECK_EQ_INT(g_slide.health, g_s.health);
+            CHECK_EQ_INT(beat_catch_score(&g_slide), beat_catch_score(&g_s));
+            played++;
+        }
+    CHECK(played >= 3);
+}
+
 static void test_the_perfect_bot_scores_the_ceiling_on_shipped_charts(void) {
     int n = bd_songlist_load_assets("", &g_list);
     int played = 0;
@@ -442,6 +484,7 @@ int main(void) {
     RUN(test_sync_only_fixes_large_drift);
     RUN(test_the_clock_and_the_arrival_match_beat_dodge);
     RUN(test_the_human_speed_bot_clears_every_shipped_catch_chart);
+    RUN(test_slide_control_catches_exactly_like_the_keys);
     RUN(test_the_perfect_bot_scores_the_ceiling_on_shipped_charts);
     RUN(test_standing_still_loses_on_every_shipped_catch_chart);
     RUN(test_monkey_is_safe);

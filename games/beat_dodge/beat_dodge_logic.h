@@ -28,6 +28,10 @@
     0.12f /* time a human needs per lane step (arrow-key taps) in the reachable-lane check */
 #define BD_CLOSE_WINDOW_SEC                                                                                  \
     0.30f /* standing in an object's lane this recently before it arrives = close call */
+#define BD_SLIDE_TAU                                                                                         \
+    0.03f /* seconds the drawn player takes to cover 63% of the way to its lane (slide control) */
+#define BD_CONTROLS_FILE                                                                                     \
+    "beat_dodge_controls.txt" /* lives in the game's data folder: "slide|1" or "slide|0" */
 
 /* Vocabulary: a BEAD is one note on the chart (one step that has a lane). A RIBBON is a run of linked beads
  * that is treated as one OBJECT (a lone note is a ribbon of one bead). Damage limits, spacing and scoring
@@ -163,6 +167,7 @@ typedef struct bd_Menu {
     int song, chart;
     bool chosen;
     bd_ChartKind kind;
+    bool slide; /* slide control: the lane follows the pointer (see bd_Run.slide); kept between plays */
 } bd_Menu;
 void bd_menu_init(bd_Menu *m, bd_ChartKind kind);
 void bd_menu_step(bd_Menu *m, const ArcadeInput *in, const bd_SongList *list);
@@ -176,10 +181,21 @@ void bd_menu_pick_chart(bd_Menu *m, const bd_SongList *list, int chart);
  */
 void bd_menu_set_kind(bd_Menu *m, const bd_SongList *list, bd_ChartKind kind);
 
+/* The one setting the game remembers between launches: slide control on or off, in a one-line text file
+ * ("slide|1" or "slide|0") in the data folder. Load: true only for exactly "slide|1"; no file or a damaged
+ * one is false (the standard controls), so a bad file can never take the keys away. Save: written to a
+ * temporary file first, false when the folder cannot be written. */
+bool bd_controls_load(const char *path);
+bool bd_controls_save(const char *path, bool slide);
+
 /* Where the lanes are on the 1280 x 720 canvas: they are centred, and the more lanes there are the closer
  * together. The drawing and the pointer (a tap or a click on a lane) use these same two functions. */
 float bd_lane_spacing(int lanes);
 float bd_lane_x(int lanes, int lane); /* the centre line of a lane */
+/* The same for a position BETWEEN lanes (0.0 = the first lane's line, 1.0 = the second's ...): where the
+ * player is drawn while it glides from one lane to the next. bd_lane_x(l, n) == bd_lane_pos_x(l, (float)n).
+ */
+float bd_lane_pos_x(int lanes, float pos);
 /* The lane nearest to the screen position x (design units). Never "none": a tap left of the first lane is the
  * first lane, so a thumb does not have to aim. */
 int bd_lane_at(int lanes, float x);
@@ -199,8 +215,12 @@ typedef struct bd_Run {
     int next_hit;    /* first step whose bead has not yet reached the player line */
     int last_beat;   /* beat number seen in the previous tick */
     bool beat_event; /* true for the one tick in which a new beat begins */
-    int lane;        /* player lane */
-    int ptr_lane;    /* the lane under the finger (or the mouse button) that is down, -1 = none */
+    int lane;        /* player lane: the ONLY thing the rules read */
+    float lane_pos;  /* where the player is DRAWN, in lanes: equals `lane`, but glides to it under slide
+                        control */
+    bool slide;      /* slide control: the lane under the pointer is the player's lane, no click needed */
+    int ptr_lane;    /* the lane under the pointer last tick (the finger or button that is down; with slide
+                        control the mouse too), -1 = none */
     float last_in_lane[BD_MAX_LANES]; /* the time the player last stood in each lane (-1000 = never) */
     float hit_flash;                  /* seconds of red flash after a hit or a miss */
     bool over, won;
@@ -211,8 +231,15 @@ void bd_run_start(bd_Run *r, const bd_Song *song,
 /* One tick of the shared part: time, beat event, flash timer, lane keys. Does nothing once the run is over.
  * The lane is changed by Left/Right (one step), by the keys 1..N, and by the pointer: a tap or click on a
  * lane jumps there, and a finger that slides into another lane follows (a finger that just rests does not
- * hold the player: the arrow buttons and the keys still work). */
+ * hold the player: the arrow buttons and the keys still work).
+ * With slide control (bd_run_set_slide) the pointer needs no button at all: the player's lane is the lane
+ * under the mouse or the finger, like Master Juggler's bar. The first tick adopts the pointer where it is;
+ * after that the pointer only takes over when it moves into another lane, so the keys and a resting pointer
+ * never fight. The rules still read `lane` only (every lane is as reachable as with the number keys, and the
+ * same chart gives the same score), only the drawing glides: `lane_pos` eases to `lane`. */
 void bd_run_tick(bd_Run *r, const ArcadeInput *in, float dt);
+/* Turns slide control on or off. bd_run_start switches it off, so a front-end calls this right after it. */
+void bd_run_set_slide(bd_Run *r, bool on);
 /* Follow an external clock (the music): only corrects drifts larger than 0.15 s so small offsets never
  * jitter. */
 void bd_run_sync(bd_Run *r, float clock_seconds);

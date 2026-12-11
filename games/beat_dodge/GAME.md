@@ -1,6 +1,6 @@
 # Beat Dodge & Catch - design brief
 
-**Owner:** Member 5  **Folder:** `games/beat_dodge/`  **Status:** jalan: dua mode (Dodge dan Catch) yang dipilih dengan tombol besar di layar pilih lagu, 9 lagu dari MIDI, 3 kesulitan per mode, ribbon; mode Dodge: satu nyawa per objek dan skor "close call"; mode Catch: combo dan health; musik hasil sintesis (synthesised)
+**Owner:** Member 5  **Folder:** `games/beat_dodge/`  **Status:** jalan: dua mode (Dodge dan Catch) yang dipilih dengan tombol besar di layar pilih lagu, 9 lagu dari MIDI, 3 kesulitan per mode, ribbon; mode Dodge: satu nyawa per objek dan skor "close call"; mode Catch: combo dan health; saklar **kontrol geser** (pemain mengikuti mouse atau jari, seperti Master Juggler); musik hasil sintesis (synthesised)
 
 ## Hook
 Rhythm game dengan dua mode yang dipilih di layar pilih lagu lewat tombol besar **DODGE** / **CATCH** (satu game dan lagu yang sama, tetapi setiap mode, lagu, dan tingkat kesulitan punya papan skor sendiri). Bagian ini menjelaskan mode **Dodge**; mode **Catch** (kebalikannya: tangkap, jangan hindari) dijelaskan di bagian "Mode Catch" di bawah.
@@ -43,6 +43,8 @@ Kodenya dibagi enam bagian. `beat_dodge_logic.c` berisi aturan Beat Dodge, forma
 ## Kontrol
 - Saat main: Left/Right (atau A/D) pindah satu lane. Tombol `1` sampai `4` (maksimal sebanyak jumlah lane di chart, bisa sampai `5`) langsung loncat ke lane itu. **Ketuk (atau klik) sebuah lane** juga langsung meloncat ke sana, sama seperti tombol angka: lane yang dipilih adalah lane terdekat dari titik sentuh, jadi jari boleh menyentuh di mana saja pada layar. Jari yang digeser ke lane lain ikut pindah, tetapi jari yang hanya diam di satu lane tidak mengunci pemain (tombol panah tetap bisa dipakai). Kamu punya 3 nyawa.
 - Di layar sentuh (Android) kontrol bawaan (stik di kiri, tombol aksi di kanan) diganti **dua tombol panah besar di dua sisi layar**: kiri untuk pindah satu lane ke kiri, kanan untuk ke kanan (ketukan = satu langkah; dua jempol sekaligus tidak menghilangkan ketukan). Layar pilih lagu hanya berisi ketukan, jadi stik dan tombol aksi dihilangkan dan hanya tombol kembali yang tersisa di pojok kiri bawah. Roda mouse dan Up/Down tidak ada di HP, jadi dua tombol panah atas/bawah di atas daftar (hanya muncul bila daftar lebih panjang daripada delapan baris yang muat) menggeser lagu terpilih satu per satu.
+- **Kontrol geser (SLIDE CONTROL), saklar di layar pilih lagu** (kunci **C** atau klik saklar di bawah panel lagu; bawaannya MATI, dan berlaku untuk mode Dodge dan Catch sekaligus). Kalau menyala, lane pemain adalah **lane yang sedang ditunjuk pointer**: di komputer cukup menggerakkan mouse (tanpa klik), di HP cukup menggeser jari ke kiri dan kanan di mana saja pada layar. Cara kerjanya sama dengan palang Master Juggler. Pointer langsung dipakai pada frame pertama (pemain tidak perlu berjalan dari tengah), sesudahnya pointer hanya mengambil alih ketika ia **pindah ke lane lain** atau ketika ada ketukan; pointer yang diam tidak mengunci pemain, jadi Left/Right, A/D, tombol angka, dan ketukan tetap bisa dipakai. Di layar sentuh dua tombol panah besar **dihilangkan** (seluruh layar adalah penggesernya; skemanya `TOUCH_SCHEME_POINTER`) dan jari yang diangkat membiarkan pemain tetap di lane terakhir. Aturan dan skor **tidak berubah**: penilaian tetap membaca `bd_Run.lane` (jalur lane yang sama memberi skor yang sama), jadi papan skor tetap bisa dibandingkan. Yang berubah hanya gambar: pemain meluncur halus (`lane_pos`, konstanta `BD_SLIDE_TAU` 0,03 detik) menuju lane-nya.
+- Pilihan saklar diingat per instalasi di file kecil `beat_dodge_controls.txt` di folder data (satu baris `slide|1` atau `slide|0`, ditulis lewat file sementara; file yang rusak dianggap MATI; run headless/smoke tidak pernah menyentuh disk). Kartu judul tiap lagu menampilkan petunjuk kecil ("slide the mouse (or a finger) to move", di layar sentuh "slide a finger to move"; `bd_ui_draw_slide_hint`) selama 2,6 detik kalau saklar menyala.
 - Layar pilih lagu: Up/Down (atau W/S) memilih lagu, Left/Right memilih kesulitan, Enter atau Space mulai, Esc kembali ke hub. Mouse: klik lagu atau kesulitan, klik PLAY, roda mouse menggulir lagu. **Dua tombol besar di atas panel lagu, DODGE dan CATCH, mengganti mode**: klik salah satunya, atau tekan **M**. Tombol yang aktif berbingkai tebal dengan titik terisi, dan pilihan mode diingat sampai game ditutup. Lagu dan kesulitan tetap sama waktu mode berganti (normal dodge menjadi normal catch). Menu hanya menawarkan chart dari mode yang aktif. Kartu kesulitan menampilkan jumlah **objek** (bukan bead) dan kata "ribbon".
 
 ## Aturan dan skor
@@ -70,7 +72,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 **Sebelum loop utama** (`play()` di `beat_dodge_game.c`):
 
 1. `bd_songlist_load_assets()` membaca `assets/beatmaps/songs.txt` (salinan yang dikompilasi ke dalam executable, atau dari folder `--assets-dir` kalau diberikan) dan memuat setiap lagu yang tercantum. Kalau tidak ada lagu yang berhasil dimuat, game memakai lagu bawaan kecil (`beat_dodge_init()`, dibuat dari `ctx->seed`) dan hanya mode Dodge.
-2. Mode normal: `bd_ui_select_song()` menampilkan layar pilih lagu sampai pemain memilih mode, lagu, dan kesulitan, atau menekan Esc untuk batal. Kalau modenya CATCH, `play()` memanggil `bd_ui_play_catch()` dan sisa langkah di sini tidak dipakai (lihat "Mode Catch"). Mode headless (smoke run): `bd_ui_preview_select()` menggambar layar pilih lagu sebentar untuk screenshot, lalu mode Dodge dan mode Catch dimainkan bergantian pada chart tersulit lagu pertama, masing-masing separuh dari jumlah frame dan tanpa audio.
+2. Mode normal: `bd_ui_select_song()` menampilkan layar pilih lagu sampai pemain memilih mode, lagu, dan kesulitan, atau menekan Esc untuk batal. Kalau modenya CATCH, `play()` memanggil `bd_ui_play_catch()` dan sisa langkah di sini tidak dipakai (lihat "Mode Catch"). Mode headless (smoke run): `bd_ui_preview_select()` menggambar layar pilih lagu sebentar untuk screenshot, lalu mode Dodge (kontrol bawaan) dan mode Catch (kontrol geser, supaya jalur kode itu ikut terlihat di screenshot) dimainkan bergantian pada chart tersulit lagu pertama, masing-masing separuh dari jumlah frame dan tanpa audio.
 3. `beat_dodge_use_song()` memanggil `bd_run_start()` (salinan lagu, jumlah lane, `spb`, `step_sec`, `lead`, `end_time`, lane awal di tengah) lalu `reset_rules()` (3 nyawa, `max_points`, multiplier).
 4. `bd_ui_music_start()`: kalau ada perangkat audio dan lagunya punya melodi, melodi di-render synthesizer menjadi WAV di memori lalu dimainkan lewat `LoadMusicStreamFromMemory`. Not yang punya bead di chart yang dipilih berbunyi sebagai lead (voice 0), yang lain sebagai backing pelan (voice 3). Kalau tidak ada melodi tapi ada audio, game memainkan tick metronom tiap ketukan.
 
@@ -80,7 +82,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 2. Kalau ada musik: `bd_ui_music_time()` memberi posisi lagu, lalu `beat_dodge_sync(s, waktu_musik)` supaya `time` mengikuti jam audio. Fungsi ini **hanya** menimpa `time` kalau selisihnya lebih dari 0,15 detik, supaya selisih kecil tidak membuat tampilan bergetar. Posisi lagu baru dipakai setelah musik berjalan lebih dari 0,5 detik.
 3. `beat_dodge_step(s, &in, ARC_DT)`. Urutan di dalamnya:
    1. Kalau `over` sudah `true`, langsung keluar.
-   2. `bd_run_tick()`: `time += dt`, nomor ketukan (`beat_event` menyala satu frame kalau ketukan baru dimulai), kedip merah berkurang, lane digeser (Left/Right, tombol angka, ketukan pada lane lewat `bd_lane_at`), dan `last_in_lane[]` diperbarui.
+   2. `bd_run_tick()`: `time += dt`, nomor ketukan (`beat_event` menyala satu frame kalau ketukan baru dimulai), kedip merah berkurang, lane digeser (Left/Right, tombol angka, ketukan pada lane lewat `bd_lane_at`; kalau `slide` menyala, juga lane yang ditunjuk pointer), gambar pemain `lane_pos` meluncur ke `lane`, dan `last_in_lane[]` diperbarui.
    3. `close_flash` berkurang.
    4. **Loop `while`** menilai semua bead yang kini sampai di garis (`time >= bd_run_arrival(next_hit)`). Kenapa `while` dan bukan `if`: kalau `time` melompat karena sinkronisasi audio, bisa ada lebih dari satu bead yang harus dinilai sekaligus. Step kosong (`-1`) hanya dilewati. `judge_bead()` menilai satu bead: kalau ia memulai objek baru, `obj_hit` direset dan `obj_close` dihitung (`is_close_call`); kena atau tidak; kalau ini bead terakhir objek yang tidak kena, objek itu dihitung dan poinnya diberikan.
    5. Kalau belum game over dan `time >= end_time`: `won = true`, `over = true`, dan bonus 50 per nyawa ditambahkan.
@@ -96,7 +98,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 | `beat_dodge_convert.h/.c` | Konversi MIDI ke lagu: memilih track pemain, ribbon, penipisan per kesulitan, pemetaan pitch ke lane (dynamic programming), validasi dan perbaikan, ukuran chart (`bd_chart_metrics`) | mengubah cara chart dibuat dari melodi |
 | `beat_dodge_ui.h` | Antarmuka bagian tampilan yang dipakai bersama oleh mode Dodge dan mode Catch (tanpa tipe raylib), termasuk `bd_ui_play_catch` | menambah fungsi tampilan bersama |
 | `beat_dodge_game.c` | Layar main Beat Dodge, `game_beat_dodge_def`, dan **implementasi** `bd_ui_*`: layar pilih lagu, pemutaran musik (WAV di memori), penggambaran lapangan | mengubah tampilan atau teks menu |
-| `tests/test_beat_dodge.c` | 34 unit test untuk logic dan semua lagu yang dikirim | mengubah aturan, format, atau menambah lagu |
+| `tests/test_beat_dodge.c` | 53 unit test untuk logic dan semua lagu yang dikirim | mengubah aturan, format, atau menambah lagu |
 | `tests/test_beat_dodge_convert.c` | 10 unit test untuk konverter MIDI | mengubah konverter |
 | `CMakeLists.txt` | Mendaftarkan game (`LOGIC` memuat dua file `.c`, `TESTS` dua file test) | menambah file baru |
 | `GAME.md`, `AGENTS.md` | Dokumen ini, dan instruksi AI agent (tidak diterjemahkan) | lihat catatan masing-masing |
@@ -104,7 +106,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 | `../../tools/midi2beatmap.c`, `../../tools/songs/` | Program konversi MIDI (`--report`, `--metrics`), skrip `build_songs.sh`, `songs.list`, dan file `.mid` sumber | membangun ulang lagu |
 | `../../core/src/midi.c`, `synth.c` | Pembaca file MIDI dan synthesizer (bukan bagian game ini, tapi dipakai) | jarang |
 | `../../docs/SONGS.md` | Panduan menambah lagu dan status verifikasi audio | menambah lagu |
-| `beat_catch_logic.[ch]`, `beat_catch_game.c`, `tests/test_beat_catch.c` | Mode Catch: aturan tangkap, loop main, 19 unit test | lihat bagian "Mode Catch" |
+| `beat_catch_logic.[ch]`, `beat_catch_game.c`, `tests/test_beat_catch.c` | Mode Catch: aturan tangkap, loop main, 20 unit test | lihat bagian "Mode Catch" |
 
 ## Data penting (struct)
 `bd_Chart`: satu kesulitan untuk satu jenis game.
@@ -151,7 +153,10 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 | `end_time` | `float` | lagu selesai (menang) saat `time` mencapai ini |
 | `next_hit` | `int` | step pertama yang beadnya belum sampai di garis |
 | `last_beat`, `beat_event` | `int`, `bool` | nomor ketukan frame sebelumnya, dan penanda "ketukan baru" untuk satu frame |
-| `lane` | `int` | lane pemain |
+| `lane` | `int` | lane pemain; **satu-satunya** nilai yang dibaca aturan |
+| `lane_pos` | `float` | posisi **gambar** pemain (angka lane pecahan, meluncur ke `lane` dengan konstanta waktu `BD_SLIDE_TAU`); tidak pernah dibaca aturan. Sama dengan `lane` kalau `slide` mati |
+| `slide` | `bool` | kontrol geser menyala (`bd_run_set_slide`): lane diambil dari pointer |
+| `ptr_lane` | `int` | lane pointer pada tick sebelumnya, -1 = belum ada. Kontrol bawaan: lane tempat tombol mouse atau jari sedang menekan (-1 = tidak ada yang menekan). Kontrol geser: selalu lane pointer (setelah tick pertama). Dipakai supaya pointer yang diam tidak mengunci pemain |
 | `last_in_lane[BD_MAX_LANES]` | `float` | waktu terakhir pemain berdiri di tiap lane (-1000 = belum pernah) |
 | `hit_flash` | `float` | sisa detik kedip merah |
 | `over`, `won` | `bool` | selesai, dan selesai karena menang |
@@ -206,6 +211,9 @@ Ini pemeriksa "apakah chart bisa dimainkan manusia". Manusia dimodelkan butuh `B
 | `beat_dodge_sync(s, clock)` | Mengikuti jam eksternal (musik) kalau selisihnya > 0,15 detik | `play()` |
 | `beat_dodge_score(s)` | Skor ternormalisasi, bilangan bulat | HUD dan hasil akhir |
 | `bd_run_start`, `bd_run_tick`, `bd_run_sync` | Jam, ketukan, lane pemain; dipakai bersama oleh kedua mode | kedua mode |
+| `bd_run_set_slide(r, on)` | Menyalakan atau mematikan kontrol geser dan mengosongkan `ptr_lane` (pointer yang sedang ada langsung dipakai pada tick berikutnya) | `play_dodge`, `bd_ui_play_catch`, test |
+| `bd_lane_pos_x(lanes, pos)` | Posisi x untuk nomor lane pecahan (`bd_lane_x` memanggilnya dengan lane bulat); dipakai gambar pemain yang meluncur | gambar lapangan |
+| `bd_controls_load(path)` / `bd_controls_save(path, slide)` | Baca dan tulis file `beat_dodge_controls.txt`; hanya `slide|1` persis (lalu akhir baris) yang dianggap nyala, selain itu mati; penyimpanan lewat file sementara dan mengembalikan `false` kalau gagal | `bd_ui_slide_load` / `bd_ui_slide_save`, test |
 | `bd_run_arrival(r, step)`, `bd_run_obstacle_y(r, step)` | `lead + step * step_sec` dan posisi y (interpolasi linear antara `BD_TOP_Y` dan `BD_PLAYER_Y`) | gambar, penilaian, test |
 | `bd_chart_objects`, `bd_chart_beads`, `bd_chart_in_ribbon`, `bd_chart_next_bead`, `bd_chart_object_span` | Menghitung dan menelusuri objek, bead, dan ribbon di chart | aturan, konverter, tampilan, test |
 | `bd_catch_tolerance(span)` | Toleransi lane untuk chart catch (0 atau 1) | mode Catch, cek lane terjangkau |
@@ -267,7 +275,7 @@ build/logic/bin/midi2beatmap --metrics assets/beatmaps/fnf/*.txt
 
 Dua program test dijalankan oleh CTest sebagai `beat_dodge.test_beat_dodge` dan `beat_dodge.test_beat_dodge_convert`.
 
-`tests/test_beat_dodge.c` (34 test):
+`tests/test_beat_dodge.c` (53 test):
 
 | Test | Menjaga aturan apa |
 |------|--------------------|
@@ -304,7 +312,13 @@ Dua program test dijalankan oleh CTest sebagai `beat_dodge.test_beat_dodge` dan 
 | `test_menu` | Down mengganti lagu dan mulai di chart ke-2, Right dibatasi di chart terakhir, lagu berputar, Enter memilih |
 | `test_menu_only_offers_charts_of_its_own_kind` | Menu catch melewati lagu tanpa chart catch dan tidak pernah masuk ke chart dodge, dan sebaliknya |
 | `test_every_shipped_song_is_playable` | **Semua** chart di `songs.txt`: lane valid, >= 20 bead, durasi < 300 detik, lolos cek lane terjangkau dan punya jalur, tidak ada burst tanpa ribbon, tidak ada lane yang diabaikan >= 40 detik, dan jendela 5 detik berlane kosong rata-rata < 45% |
-| `test_monkey_is_safe` | Input acak di lagu bawaan dan di lagu penuh ribbon: lane, nyawa, dan skor selalu dalam batas |
+| `test_slide_control_follows_a_pointer_that_hovers` | Dengan `slide` menyala, pointer yang hanya melayang (tanpa klik) menentukan lane; frame pertama langsung mengambil lane pointer |
+| `test_without_slide_control_a_hovering_pointer_does_nothing` | Dengan `slide` mati, pointer yang melayang tidak menggerakkan pemain (perilaku lama tidak berubah) |
+| `test_slide_control_keeps_the_keys_and_taps` | Pointer yang diam di satu lane tidak mengunci pemain: tombol panah dan tombol angka tetap bekerja, ketukan meloncat |
+| `test_the_drawn_player_glides_but_the_rules_do_not_wait` | `lane_pos` meluncur halus (dan langsung pas pada tick pertama) sementara `lane` sudah pindah pada tick yang sama |
+| `test_slide_control_scores_exactly_like_the_keys` | Pada **semua** chart dodge yang dikirim, jalur lane yang sama lewat tombol dan lewat pointer memberi skor, nyawa, dan close call yang persis sama |
+| `test_the_controls_file_round_trip_and_damage` | `bd_controls_save` lalu `bd_controls_load` bolak-balik; file yang hilang, kosong, rusak, atau `slide|10` dianggap MATI |
+| `test_monkey_is_safe` | Input acak di lagu bawaan dan di lagu penuh ribbon (dengan dan tanpa kontrol geser): lane, nyawa, dan skor selalu dalam batas |
 
 `tests/test_beat_dodge_convert.c` (10 test):
 
@@ -326,7 +340,8 @@ Dua program test dijalankan oleh CTest sebagai `beat_dodge.test_beat_dodge` dan 
 - **Jangan menulis 3 lane secara langsung**; pakai `s->run.lanes`. Ada chart 3 dan 4 lane (dan format mendukung 2 sampai 5).
 - **Angka poin hanya ada di `award_object` dan `award_finish`.** `max_points` memutar ulang permainan sempurna lewat dua fungsi itu, jadi mengubah angkanya tidak merusak skor 1000. Jangan menulis angka poin di tempat lain.
 - **Satu nyawa per objek.** Kalau bead pertama sebuah ribbon sudah mengenaimu, bead sisanya tidak dinilai lagi. `obj_hit` dan `obj_close` direset hanya di bead yang `link`-nya 0, yaitu awal objek baru.
-- **Close call memakai `last_in_lane[]`**, yang diperbarui oleh `bd_run_tick`. Kalau kamu mengubah cara pemain berpindah lane, pastikan `last_in_lane` tetap diperbarui.
+- **Close call memakai `last_in_lane[]`**, yang diperbarui oleh `bd_run_tick`. Kalau kamu mengubah cara pemain berpindah lane, pastikan `last_in_lane` tetap diperbarui (kontrol geser mengubah `lane` di tempat yang sama dengan tombol, jadi `last_in_lane` ikut benar).
+- **Kontrol geser hanya mengubah *dari mana* `lane` berasal, bukan aturannya.** Aturan membaca `lane`, tidak pernah `lane_pos`; jangan menilai dari `lane_pos` (gambar tertinggal sampai sekitar 0,1 detik dan skor akan berbeda dari permainan dengan tombol). `test_slide_control_scores_exactly_like_the_keys` dan `test_slide_control_catches_exactly_like_the_keys` menjaga hal ini.
 - **Modul ini dipakai mode Catch.** Mengubah `bd_Run`, format lagu, `bd_catch_tolerance`, atau `bd_chart_playable` berarti mengubah mode Catch juga; jalankan `ctest --preset logic` penuh dan bangun ulang lagu (`bash tools/songs/build_songs.sh`) kalau cek kelayakan berubah.
 - **`beat_dodge_ui.h` tidak boleh memuat tipe raylib.** `tools/check_repo.sh` melarang raylib di semua file selain `*_game.c`; fungsi `bd_ui_*` diimplementasikan di `beat_dodge_game.c`.
 - **Nama fungsi lama.** `bd_beatmap_load`, `bd_BeatMap`, dan `bd_song_to_synth(song, delay, out)` yang ada di dokumen versi lama sudah tidak ada. Sekarang: `bd_song_load`, `bd_Chart` / `bd_Song`, dan `bd_song_to_synth(song, chart, delay, out)`.
@@ -441,6 +456,10 @@ PROSEDUR step(state, input, dt)
     time <- time + dt
     JIKA ketukan baru dimulai MAKA beat_event <- benar (front-end memainkan tick)
     geser lane pemain dengan kiri/kanan (dibatasi 0..lanes-1), atau loncat dengan tombol angka
+    JIKA kontrol geser menyala DAN ada pointer MAKA
+        lane_pointer <- lane yang terdekat dari pointer
+        JIKA ini tick pertama, ATAU ada ketukan, ATAU lane_pointer berbeda dari yang tick lalu MAKA lane <- lane_pointer
+    lane_pos <- mendekat ke lane (hanya untuk gambar; langsung sama kalau kontrol geser mati)
     SELAMA bead berikutnya sudah sampai di garis pemain DAN belum game over
         JIKA step itu berisi bead MAKA nilai_bead
         pindah ke step berikutnya
@@ -549,11 +568,11 @@ Istilah tambahan untuk mode Catch (bead, ribbon, objek, lane, lead sama dengan m
 |------|--------|------------------------|
 | `beat_catch_logic.h/.c` | `beat_catch_State`, konstanta `BC_*`, `judge_bead`, `award_bead`, `award_finish`, `reset_rules`, `beat_catch_step`, skor | mengubah angka keseimbangan atau aturan tangkap, combo, health |
 | `beat_catch_game.c` | `bd_ui_play_catch`: loop mode Catch, health bar, combo, bunyi "lolos" | mengubah tampilan khusus mode Catch |
-| `tests/test_beat_catch.c` | 19 unit test | mengubah aturan |
+| `tests/test_beat_catch.c` | 20 unit test | mengubah aturan |
 | `beat_dodge_logic.[ch]`, `beat_dodge_ui.h`, `beat_dodge_game.c`, `beat_dodge_convert.[ch]` | dipakai bersama: format lagu, `bd_Run`, `bd_catch_tolerance`, `bd_chart_playable`, menu dan tombol mode, musik, penggambaran lapangan, pembuat chart catch | lihat bagian Beat Dodge di atas |
 
 ### Kontrol
-- Sama dengan mode Dodge: Left/Right (atau A/D) pindah satu lane, tombol `1` sampai `4` atau ketukan pada sebuah lane loncat ke lane itu, dan di layar sentuh ada dua tombol panah besar di dua sisi layar. Di layar pilih lagu, tombol **M** atau klik tombol **CATCH** / **DODGE** mengganti mode.
+- Sama dengan mode Dodge: Left/Right (atau A/D) pindah satu lane, tombol `1` sampai `4` atau ketukan pada sebuah lane loncat ke lane itu, dan di layar sentuh ada dua tombol panah besar di dua sisi layar. **Kontrol geser** (saklar SLIDE CONTROL atau tombol **C** di layar pilih lagu) berlaku sama persis di mode ini: lane mengikuti mouse atau jari, tombol panah sentuh hilang, dan `bd_catch_tolerance` serta aturan tangkap tidak berubah (`test_slide_control_catches_exactly_like_the_keys`). Di layar pilih lagu, tombol **M** atau klik tombol **CATCH** / **DODGE** mengganti mode.
 
 ### Aturan dan skor
 Setiap bead dinilai **tepat saat ia sampai di garis**. Tidak ada jendela waktu: yang dihitung hanya lane pemain pada saat itu.
@@ -574,7 +593,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 `max_points` tidak ditulis sebagai rumus terpisah: `reset_rules()` memutar ulang permainan sempurna lewat fungsi yang sama dengan yang dipakai saat bermain (`award_bead`, `award_finish`). Karena itu skor sempurna selalu persis **1000 x multiplier** (1000 / 1500 / 2000), dan skor tidak bisa lebih dari itu. Skor mode Catch dan mode Dodge sama-sama dinormalkan ke 1000 x multiplier untuk permainan sempurna, tetapi keduanya masuk ke papan yang berbeda: kunci leaderboard-nya `beat_dodge:<Mode> / <lagu> / <kesulitan>`, jadi skor Catch tidak pernah bersaing dengan skor Dodge, dan skor `hard` tidak bersaing dengan `easy`.
 
 ### Cara kerja per frame
-**Sebelum loop utama:** `play()` di `beat_dodge_game.c` menampilkan layar pilih lagu (`bd_ui_select_song()`). Kalau pemain memilih mode CATCH, `play()` memanggil `bd_ui_play_catch(ctx, lagu, chart)` (di `beat_catch_game.c`). Mode headless (smoke) memainkan mode Dodge lalu mode Catch pada chart tersulit lagu pertama, masing-masing separuh dari jumlah frame, tanpa audio (screenshot `beat_dodge.png` dan `beat_dodge_catch.png`).
+**Sebelum loop utama:** `play()` di `beat_dodge_game.c` menampilkan layar pilih lagu (`bd_ui_select_song()`). Kalau pemain memilih mode CATCH, `play()` memanggil `bd_ui_play_catch(ctx, lagu, chart, slide)` (di `beat_catch_game.c`; `slide` dari `g_menu.slide`, yaitu saklar kontrol geser). Mode headless (smoke) memainkan mode Dodge (kontrol bawaan) lalu mode Catch (kontrol geser) pada chart tersulit lagu pertama, masing-masing separuh dari jumlah frame, tanpa audio (screenshot `beat_dodge.png` dan `beat_dodge_catch.png`).
 
 1. `beat_catch_use_song()` memanggil `bd_run_start()` (jam, lane awal di tengah) lalu `reset_rules()` (health 100, combo 0, `max_points`, multiplier).
 2. `bd_ui_music_start()`: kalau ada audio dan melodi, melodi di-render synthesizer menjadi WAV di memori dan dimainkan. Not yang punya bead di chart yang dipilih berbunyi sebagai lead terang, yang lain sebagai backing pelan (`bd_song_to_synth`). Karena chart catch memuat not kedua voice, not lawan juga lead; backing hanya tersisa untuk not tunggal yang ditipiskan easy dan normal (di hard kurang dari 1%). Tanpa melodi tapi ada audio: tick metronom.
@@ -585,7 +604,7 @@ multiplier : easy 1.0, normal 1.5, hard 2.0
 2. Kalau ada musik: `bd_ui_music_time()` memberi posisi lagu, lalu `beat_catch_sync()` menyamakan `time` **hanya** kalau selisihnya lebih dari 0,15 detik.
 3. `beat_catch_step(s, &in, ARC_DT)`:
    1. Kalau `over`, keluar.
-   2. `bd_run_tick()`: `time += dt`, ketukan baru, kedip merah berkurang, geser lane.
+   2. `bd_run_tick()`: `time += dt`, ketukan baru, kedip merah berkurang, geser lane (juga dari pointer kalau `slide` menyala), `lane_pos` meluncur.
    3. `catch_flash` berkurang.
    4. **Loop `while`** menilai semua bead yang kini sampai di garis (`time >= bd_run_arrival(next_hit)`), kenapa `while`: sinkronisasi audio bisa membuat `time` melompat. Step kosong dilewati. `judge_bead()` menilai satu bead: tertangkap atau lolos, poin, combo, health.
    5. Kalau belum game over dan `time >= end_time`: `won = true`, `over = true`, bonus health ditambahkan.
@@ -644,7 +663,7 @@ Seluruh angka health dan toleransi adalah **titik awal untuk diuji main**, bukan
 cmake --preset logic && cmake --build --preset logic && ctest --preset logic -R "^beat_dodge\.test_beat_catch"
 ```
 
-`tests/test_beat_catch.c` (19 test, dijalankan CTest sebagai `beat_dodge.test_beat_catch`):
+`tests/test_beat_catch.c` (20 test, dijalankan CTest sebagai `beat_dodge.test_beat_catch`):
 
 | Test | Menjaga aturan apa |
 |------|--------------------|
@@ -666,6 +685,7 @@ cmake --preset logic && cmake --build --preset logic && ctest --preset logic -R 
 | `test_the_human_speed_bot_clears_every_shipped_catch_chart` | bot yang mengikuti jalur `bd_chart_plan` dengan satu ketukan panah tiap 0,1 detik menang di **semua** chart catch yang dikirim, dengan kurang dari 10% objek gagal |
 | `test_the_perfect_bot_scores_the_ceiling_on_shipped_charts` | semua chart catch yang dikirim: tangkap semua, skor `1000 * multiplier` |
 | `test_standing_still_loses_on_every_shipped_catch_chart` | diam saja di lane awal kalah di semua chart catch yang dikirim |
+| `test_slide_control_catches_exactly_like_the_keys` | jalur `bd_chart_plan` yang diikuti lewat pointer memberi skor, combo, dan health yang persis sama dengan tombol |
 | `test_monkey_is_safe` | input acak: lane, health, poin, combo selalu dalam batas |
 
 ### Jebakan dan hal yang perlu diingat

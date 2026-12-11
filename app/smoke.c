@@ -512,6 +512,18 @@ static int run_touch_check(int *ran) {
     arcade_poll(&in);
     expect("... and so is one where the action button would be", in.fire_pressed && !in.action_pressed);
     lift(NULL, 0);
+    /* Beat Dodge's slide control uses this same scheme in a run: the whole screen is the slider, so a finger
+     * that lands where an arrow button would be is the pointer, and as it slides the pointer follows it */
+    tap(2, pad.stick.x, pad.stick.y, NULL, 0);
+    TouchPoint sliding = finger(2, pad.action.x, pad.stick.y);
+    touch_frame(&sliding, 1, NULL, 0);
+    arcade_poll(&in);
+    expect("a finger sliding across the screen drags the pointer (slide control)",
+           in.fire && !in.left_pressed && !in.right_pressed && in.move_x == 0.0f && in.aim_x == pad.action.x);
+    lift(NULL, 0);
+    arcade_poll(&in);
+    expect("... and when it lifts the pointer stays where it was (the lane does not snap back)",
+           !in.fire && in.aim_x == pad.action.x);
     tap(2, pad.keys.x, pad.keys.y, NULL, 0);
     expect("a menu has no keyboard button", !arcade_osk_is_open());
     lift(NULL, 0);

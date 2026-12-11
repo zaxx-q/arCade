@@ -351,6 +351,7 @@ void bd_menu_init(bd_Menu *m, bd_ChartKind kind) {
     m->chart = 0;
     m->chosen = false;
     m->kind = kind;
+    m->slide = false; /* the standard controls until the player (or the saved file) says otherwise */
 }
 
 /* The chart a song starts on: the second chart of the menu's kind ("normal") when there is more than one. */
@@ -565,8 +566,12 @@ float bd_lane_spacing(int lanes) {
     return lanes <= 3 ? 220.0f : (lanes == 4 ? 190.0f : 165.0f);
 }
 
+float bd_lane_pos_x(int lanes, float pos) {
+    return (float)ARC_SCREEN_W / 2.0f + (pos - (float)(lanes - 1) / 2.0f) * bd_lane_spacing(lanes);
+}
+
 float bd_lane_x(int lanes, int lane) {
-    return (float)ARC_SCREEN_W / 2.0f + ((float)lane - (float)(lanes - 1) / 2.0f) * bd_lane_spacing(lanes);
+    return bd_lane_pos_x(lanes, (float)lane);
 }
 
 int bd_lane_at(int lanes, float x) {
@@ -593,6 +598,8 @@ void bd_run_start(bd_Run *r, const bd_Song *song, int chart) {
     r->last_beat = -1;
     r->beat_event = false;
     r->lane = r->lanes / 2;
+    r->lane_pos = (float)r->lane;
+    r->slide = false; /* the front-end turns it on after the start (bd_run_set_slide) */
     r->ptr_lane = -1;
     for (int l = 0; l < BD_MAX_LANES; l++)
         r->last_in_lane[l] = -1000.0f;
@@ -629,15 +636,70 @@ void bd_run_tick(bd_Run *r, const ArcadeInput *in, float dt) {
     /* the pointer: a mouse click or a finger on the lanes */
     bool down = in->fire || in->fire_pressed;
     int under = bd_lane_at(r->lanes, in->aim_x);
-    if (in->fire_pressed || (in->fire && r->ptr_lane >= 0 && under != r->ptr_lane))
-        r->lane = under;             /* landed on a lane, or slid into another one */
-    r->ptr_lane = down ? under : -1; /* (a button that was already held when the run began is not a tap) */
+    bool adopted =
+        false; /* slide control only: this tick took the lane from a pointer seen for the first time */
+    if (r->slide) {
+        /* Slide control: the pointer counts without a button (a hovering mouse, a finger that slides). It
+         * takes over when it lands (a tap) or moves into another lane, never just for resting, so the keys
+         * still work. The first tick (ptr_lane = -1) adopts it wherever it is, like Master Juggler's bar. */
+        adopted = r->ptr_lane < 0;
+        if (in->fire_pressed || under != r->ptr_lane)
+            r->lane = under;
+        r->ptr_lane = under;
+    } else {
+        if (in->fire_pressed || (in->fire && r->ptr_lane >= 0 && under != r->ptr_lane))
+            r->lane = under; /* landed on a lane, or slid into another one */
+        r->ptr_lane =
+            down ? under : -1; /* (a button that was already held when the run began is not a tap) */
+    }
     r->last_in_lane[r->lane] = r->time;
+
+    /* Only the drawing glides: the rules above and below read `lane`, which has already changed. */
+    float target = (float)r->lane;
+    if (!r->slide || adopted) {
+        r->lane_pos = target;
+    } else {
+        r->lane_pos += (target - r->lane_pos) * (1.0f - expf(-dt / BD_SLIDE_TAU));
+        if (fabsf(target - r->lane_pos) < 0.005f)
+            r->lane_pos = target;
+    }
+}
+
+void bd_run_set_slide(bd_Run *r, bool on) {
+    r->slide = on;
+    r->lane_pos = (float)r->lane; /* no glide from where the other controls left the player */
+    r->ptr_lane = -1;             /* the next tick adopts the pointer (slide) or ignores it (standard) */
 }
 
 void bd_run_sync(bd_Run *r, float clock_seconds) {
     if (!r->over && fabsf(r->time - clock_seconds) > 0.15f)
         r->time = clock_seconds;
+}
+
+/* ------------------------------------------------------------------ the remembered controls */
+bool bd_controls_load(const char *path) {
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL)
+        return false; /* no file yet: the standard controls */
+    char line[32];
+    bool on = fgets(line, sizeof(line), fp) != NULL && strncmp(line, "slide|1", 7) == 0 &&
+              (line[7] == '\0' || line[7] == '\n' || line[7] == '\r'); /* exactly "slide|1" */
+    fclose(fp);
+    return on;
+}
+
+bool bd_controls_save(const char *path, bool slide) {
+    /* a temporary file first and then replace the real one, so a crash never leaves half a file */
+    char tmp[600];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *fp = fopen(tmp, "w");
+    if (fp == NULL)
+        return false;
+    fprintf(fp, "slide|%d\n", slide ? 1 : 0);
+    if (fclose(fp) != 0)
+        return false;
+    remove(path); /* Windows rename() fails when the target already exists */
+    return rename(tmp, path) == 0;
 }
 
 /* ------------------------------------------------------------------ Beat Dodge rules */
