@@ -11,8 +11,10 @@
 #include "beat_dodge_logic.h"
 
 #define TMP_SONG "arcade_test_song.tmp"
+#define TMP_CONTROLS "beat_dodge_controls_test.tmp" /* *.tmp is git-ignored */
 
-static beat_dodge_State g_s; /* ~34 KB: keep off the stack */
+static beat_dodge_State g_s;     /* ~34 KB: keep off the stack */
+static beat_dodge_State g_slide; /* the twin that plays with slide control */
 static bd_Song g_song, g_back;
 static bd_SongList g_list; /* ~544 KB */
 
@@ -723,6 +725,191 @@ static void test_a_tap_is_enough_to_clear_a_chart(void) {
     CHECK_EQ_INT(g_s.lives, BD_START_LIVES); /* the pointer moves the player as precisely as the keys */
 }
 
+/* ---- slide control: the lane under the pointer, no button needed ---- */
+
+static ArcadeInput hover_over(int lanes, int lane) { /* a mouse that hovers: no button down at all */
+    ArcadeInput in = idle();
+    in.aim_x = bd_lane_x(lanes, lane);
+    in.aim_y = 300.0f;
+    return in;
+}
+
+static void start_with_lanes(int lanes, bool slide) {
+    bd_song_default(&g_song, 1);
+    g_song.chart_count = 1;
+    g_song.charts[0].lanes = lanes;
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    bd_run_set_slide(&g_s.run, slide);
+}
+
+static void test_slide_control_follows_a_pointer_that_hovers(void) {
+    start_with_lanes(5, true);
+    ArcadeInput in = hover_over(5, 4);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 4); /* the first tick adopts the pointer where it is, no click */
+    in = hover_over(5, 1);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 1); /* a long slide lands on the lane under the pointer */
+    in = hover_over(5, 2);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2);
+    in = idle();
+    in.aim_x = -300.0f; /* off the left edge: the first lane, never "none" */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 0);
+    in.aim_x = 9000.0f;
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 4);
+    CHECK(g_s.run.last_in_lane[4] >= g_s.run.time - 0.001f); /* standing there counts for the close calls */
+}
+
+static void test_without_slide_control_a_hovering_pointer_does_nothing(void) {
+    start_with_lanes(5, false); /* the standard controls: what the game always did */
+    int start = g_s.run.lane;
+    for (int lane = 0; lane < 5; lane++) {
+        ArcadeInput in = hover_over(5, lane);
+        beat_dodge_step(&g_s, &in, ARC_DT);
+        CHECK_EQ_INT(g_s.run.lane, start);
+    }
+    /* and a run starts with the standard controls even after one that used slide control */
+    bd_run_set_slide(&g_s.run, true);
+    beat_dodge_use_song(&g_s, &g_song, 0);
+    CHECK(!g_s.run.slide);
+}
+
+static void test_slide_control_keeps_the_keys_and_taps(void) {
+    start_with_lanes(4, true);
+    ArcadeInput in = hover_over(4, 1);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 1);
+    in = hover_over(4, 1);   /* the pointer rests on lane 1 ... */
+    in.right_pressed = true; /* ... and a key steps */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2);
+    in = hover_over(4, 1);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 2); /* a resting pointer does not drag it back */
+    in = hover_over(4, 1);
+    in.typed = '4'; /* nor does it undo a number key */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 3);
+    in = hover_over(4, 0); /* it takes over again as soon as it moves into another lane */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 0);
+    in = hover_over(
+        4, 0); /* a click on the lane it rests on still jumps there (a tap), after a key moved away */
+    in.left_pressed = false;
+    in.right_pressed = true;
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 1);
+    in = finger_on(4, 0, true);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 0);
+}
+
+static void test_the_drawn_player_glides_but_the_rules_do_not_wait(void) {
+    start_with_lanes(5, true);         /* the run starts in the middle lane, 2 */
+    ArcadeInput in = hover_over(5, 4); /* ... with the mouse resting over the last one */
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 4);
+    CHECK_NEAR(g_s.run.lane_pos, 4.0f, 0.0001); /* adopting the pointer is not a glide: no hop at the start */
+    in = hover_over(5, 1);
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_EQ_INT(g_s.run.lane, 1); /* the lane the rules read has changed at once ... */
+    CHECK(g_s.run.lane_pos < 4.0f && g_s.run.lane_pos > 1.0f); /* ... the drawing is on its way */
+    float before = g_s.run.lane_pos;
+    for (int i = 0; i < 40; i++) {
+        beat_dodge_step(&g_s, &in, ARC_DT);
+        CHECK(g_s.run.lane_pos <= before); /* never backwards, never past the lane */
+        CHECK(g_s.run.lane_pos >= 1.0f);
+        before = g_s.run.lane_pos;
+    }
+    CHECK_NEAR(g_s.run.lane_pos, 1.0f, 0.0001); /* it arrives exactly (no creeping forever) */
+    CHECK_NEAR(bd_lane_pos_x(5, g_s.run.lane_pos), bd_lane_x(5, 1), 0.01);
+    /* the standard controls never glide: lane_pos IS the lane, so nothing about them looks different */
+    start_with_lanes(5, false);
+    in = idle();
+    in.typed = '5';
+    beat_dodge_step(&g_s, &in, ARC_DT);
+    CHECK_NEAR(g_s.run.lane_pos, 4.0f, 0.0001);
+    CHECK_NEAR(bd_lane_pos_x(5, 2.0f), bd_lane_x(5, 2), 0.0001);
+}
+
+/* The same chart played twice: once with the number keys, once by hovering over the same lanes. The rules
+ * read the lane only, so every tick has the same lane and every run the same score: the boards stay fair. */
+static void test_slide_control_scores_exactly_like_the_keys(void) {
+    int n = bd_songlist_load_assets("", &g_list);
+    int played = 0;
+    for (int i = 0; i < n; i++)
+        for (int c = 0; c < g_list.songs[i].chart_count; c++) {
+            if (g_list.songs[i].charts[c].kind != BD_CHART_DODGE)
+                continue;
+            beat_dodge_use_song(&g_s, &g_list.songs[i], c);
+            beat_dodge_use_song(&g_slide, &g_list.songs[i], c);
+            bd_run_set_slide(&g_slide.run, true);
+            bool same_lane = true;
+            for (int k = 0; k < 60 * 400 && !beat_dodge_is_over(&g_s); k++) {
+                ArcadeInput keys = idle();
+                teleport_bot(&g_s, 0.1f, &keys);
+                int want = keys.typed != 0 ? keys.typed - '1' : g_s.run.lane;
+                ArcadeInput hover = hover_over(g_s.run.lanes, want);
+                beat_dodge_step(&g_s, &keys, ARC_DT);
+                beat_dodge_step(&g_slide, &hover, ARC_DT);
+                same_lane = same_lane && g_slide.run.lane == g_s.run.lane;
+            }
+            CHECK(same_lane);
+            CHECK(g_s.run.won && g_slide.run.won);
+            CHECK_EQ_INT(g_slide.points, g_s.points);
+            CHECK_EQ_INT(g_slide.hits, g_s.hits);
+            CHECK_EQ_INT(g_slide.close_calls, g_s.close_calls);
+            CHECK_EQ_INT(beat_dodge_score(&g_slide), beat_dodge_score(&g_s));
+            played++;
+        }
+    CHECK(played >= 3);
+}
+
+static void test_the_controls_file_round_trip_and_damage(void) {
+    remove(TMP_CONTROLS);
+    CHECK(!bd_controls_load(TMP_CONTROLS)); /* no file: the standard controls */
+    CHECK(bd_controls_save(TMP_CONTROLS, true));
+    CHECK(bd_controls_load(TMP_CONTROLS));
+    CHECK(bd_controls_save(TMP_CONTROLS, false));
+    CHECK(!bd_controls_load(TMP_CONTROLS));
+    CHECK(bd_controls_save(TMP_CONTROLS, true)); /* replacing an existing file works too */
+    CHECK(bd_controls_load(TMP_CONTROLS));
+    FILE *tmp = fopen(TMP_CONTROLS ".tmp", "r"); /* the temporary file never stays behind */
+    CHECK(tmp == NULL);
+    if (tmp != NULL)
+        fclose(tmp);
+    /* anything but exactly "slide|1" is off: a damaged file must never take the keys away */
+    const char *bad[] = {"",          "\n",        "slide|0\n", "slide|10\n", "slide|1x\n",  "slide| 1\n",
+                         "SLIDE|1\n", "slide|2\n", "garbage",   "slide",      "\x01\x02\x03"};
+    for (size_t b = 0; b < sizeof(bad) / sizeof(bad[0]); b++) {
+        FILE *fp = fopen(TMP_CONTROLS, "w");
+        CHECK(fp != NULL);
+        if (fp == NULL)
+            break;
+        fputs(bad[b], fp);
+        fclose(fp);
+        CHECK(!bd_controls_load(TMP_CONTROLS));
+    }
+    const char *good[] = {"slide|1", "slide|1\n", "slide|1\r\n"};
+    for (size_t g = 0; g < sizeof(good) / sizeof(good[0]); g++) {
+        FILE *fp = fopen(TMP_CONTROLS, "w");
+        CHECK(fp != NULL);
+        if (fp == NULL)
+            break;
+        fputs(good[g], fp);
+        fclose(fp);
+        CHECK(bd_controls_load(TMP_CONTROLS));
+    }
+    remove(TMP_CONTROLS);
+    CHECK(!bd_controls_save("no_such_folder_xyz/controls.tmp", true)); /* unwritable: false, no crash */
+    bd_Menu m;
+    bd_menu_init(&m, BD_CHART_DODGE);
+    CHECK(!m.slide); /* every launch starts with the standard controls until the file says otherwise */
+}
+
 static void test_sync_only_fixes_large_drift(void) {
     beat_dodge_init(&g_s, 1);
     ArcadeInput in = idle();
@@ -931,6 +1118,19 @@ static void test_monkey_is_safe(void) {
         CHECK(g_s.lives >= 0 && g_s.lives <= BD_START_LIVES);
         CHECK(beat_dodge_score(&g_s) >= 0);
     }
+    /* the same with slide control: any pointer anywhere keeps the lane and the drawn position inside the
+     * lanes */
+    beat_dodge_init(&g_s, 2);
+    bd_run_set_slide(&g_s.run, true);
+    arcade_monkey_init(&m, 8);
+    for (int i = 0; i < 5000; i++) {
+        ArcadeInput in;
+        arcade_monkey_next(&m, &in);
+        beat_dodge_step(&g_s, &in, ARC_DT);
+        CHECK(g_s.run.lane >= 0 && g_s.run.lane < g_s.run.lanes);
+        CHECK(g_s.run.lane_pos >= -0.001f && g_s.run.lane_pos <= (float)g_s.run.lanes - 0.999f);
+        CHECK(g_s.lives >= 0 && g_s.lives <= BD_START_LIVES);
+    }
     /* a real song full of ribbons: the invariants of the scoring hold for any input */
     ArcAsset thorns = arc_asset_load("", "beatmaps/fnf/thorns.txt"); /* the copy built into the executable */
     CHECK(thorns.data != NULL && bd_song_parse((const char *)thorns.data, thorns.size, &g_song));
@@ -1100,6 +1300,12 @@ int main(void) {
     RUN(test_a_resting_finger_does_not_pin_the_player);
     RUN(test_a_button_held_since_before_the_run_is_not_a_tap);
     RUN(test_a_tap_is_enough_to_clear_a_chart);
+    RUN(test_slide_control_follows_a_pointer_that_hovers);
+    RUN(test_without_slide_control_a_hovering_pointer_does_nothing);
+    RUN(test_slide_control_keeps_the_keys_and_taps);
+    RUN(test_the_drawn_player_glides_but_the_rules_do_not_wait);
+    RUN(test_slide_control_scores_exactly_like_the_keys);
+    RUN(test_the_controls_file_round_trip_and_damage);
     RUN(test_sync_only_fixes_large_drift);
     RUN(test_beat_event_fires_once_per_beat);
     RUN(test_song_to_synth_uses_beats_not_seconds);

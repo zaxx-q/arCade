@@ -69,6 +69,11 @@ static const char *clock_text(float seconds) {
 #define MODE_W 282
 #define MODE_H 90
 #define MODE_GAP 18
+/* the slide control switch: a strip under the song details (they end at y = 632) */
+#define SLIDE_X 650
+#define SLIDE_Y 640
+#define SLIDE_W 582
+#define SLIDE_H 36
 
 /* A phone has no wheel and no Up/Down keys: two big buttons above the list step through the songs like those
  * (only on a touch screen, and only when the list is longer than the rows that fit). */
@@ -134,9 +139,25 @@ static void draw_mode_button(bd_ChartKind kind, bool active, bool hover) {
              (int)r.y + 58, 16, active ? c : ARC_COL_DIM);
 }
 
+/* The slide control switch: a pill that is lit when on, with what it does next to it. */
+static void draw_slide_switch(bool on, bool hover) {
+    Rectangle r = {SLIDE_X, SLIDE_Y, SLIDE_W, SLIDE_H};
+    Color c = ARC_COL_CYAN;
+    DrawRectangleRounded(r, 0.3f, 8, on ? Fade(c, 0.22f) : Fade(ARC_COL_PANEL, hover ? 0.95f : 0.75f));
+    DrawRectangleRoundedLinesEx(r, 0.3f, 8, on ? 3.0f : 1.5f, on || hover ? c : ARC_COL_DIM);
+    gfx_text("SLIDE CONTROL", SLIDE_X + 16, SLIDE_Y + 6, 22, on ? ARC_COL_TEXT : ARC_COL_DIM);
+    gfx_text(arcade_touch_ui() ? "a finger moves you" : "the mouse or a finger moves you, no click",
+             SLIDE_X + 190, SLIDE_Y + 11, 15, on ? c : ARC_COL_DIM);
+    Rectangle pill = {SLIDE_X + SLIDE_W - 76, SLIDE_Y + 7, 56, 22};
+    DrawRectangleRounded(pill, 1.0f, 12, on ? Fade(c, 0.45f) : Fade(ARC_COL_DIM, 0.3f));
+    DrawRectangleRoundedLinesEx(pill, 1.0f, 12, 1.5f, on ? c : ARC_COL_DIM);
+    DrawCircle((int)(on ? pill.x + pill.width - 11 : pill.x + 11), (int)(pill.y + pill.height / 2.0f), 8.0f,
+               on ? ARC_COL_TEXT : ARC_COL_DIM);
+}
+
 /* Mouse: click DODGE or CATCH to switch the mode, click a song to pick it, click a difficulty to pick it
- * (click it again to start), click PLAY to start; the wheel scrolls through the songs. Only songs and charts
- * of the menu's mode are offered. */
+ * (click it again to start), click PLAY to start, click SLIDE CONTROL to switch it; the wheel scrolls through
+ * the songs. Only songs and charts of the menu's mode are offered. */
 static void menu_mouse(bd_Menu *m, const ArcadeInput *in, const bd_SongList *list) {
     if (list->count == 0)
         return;
@@ -160,6 +181,10 @@ static void menu_mouse(bd_Menu *m, const ArcadeInput *in, const bd_SongList *lis
             bd_menu_set_kind(m, list, kind);
             return;
         }
+    }
+    if (in_rect(x, y, SLIDE_X, SLIDE_Y, SLIDE_W, SLIDE_H)) {
+        m->slide = !m->slide;
+        return;
     }
     int first = menu_first(m, list);
     for (int row = 0; row < MENU_ROWS && first + row < list->count; row++)
@@ -255,15 +280,38 @@ static void draw_select(const char *title, const bd_SongList *list, const bd_Men
     DrawRectangleRounded(play, 0.3f, 8, Fade(mode_color(m->kind), play_hover ? 0.35f : 0.18f));
     DrawRectangleRoundedLinesEx(play, 0.3f, 8, 2.0f, mode_color(m->kind));
     gfx_text_center("PLAY", (int)(PLAY_X + PLAY_W / 2), (int)PLAY_Y + 12, 28, ARC_COL_TEXT);
+    draw_slide_switch(m->slide, in_rect(mouse.x, mouse.y, SLIDE_X, SLIDE_Y, SLIDE_W, SLIDE_H));
     if (arcade_touch_ui()) /* no keys on a phone: the back button sits in the corner, so the text starts after
                               it */
-        gfx_text("tap DODGE / CATCH for the mode, a song, a difficulty, then PLAY", 128, ARC_SCREEN_H - 36,
-                 17, ARC_COL_DIM);
+        gfx_text("tap DODGE / CATCH for the mode, a song, a difficulty, then PLAY (or SLIDE CONTROL)", 128,
+                 ARC_SCREEN_H - 36, 17, ARC_COL_DIM);
     else
-        gfx_text("[M] or click DODGE / CATCH: mode   [Up/Down] or click: song   [Left/Right] or click: "
-                 "difficulty   "
-                 "[Enter] or PLAY: start   [Esc] back",
+        gfx_text("[M] or click DODGE / CATCH: mode   [C] slide control   [Up/Down] or click: song   "
+                 "[Left/Right] or click: difficulty   [Enter] or PLAY: start   [Esc] back",
                  48, ARC_SCREEN_H - 36, 17, ARC_COL_DIM);
+}
+
+/* ------------------------------------------------------------------ remembered controls */
+/* <data_dir>/beat_dodge_controls.txt (the data folder may or may not end with a slash). Headless runs (smoke,
+ * CI) never touch the disk. Returns false when there is nowhere to read or write. */
+static bool controls_path(const GameContext *ctx, char *out, size_t size) {
+    if (ctx->headless || ctx->data_dir == NULL)
+        return false;
+    size_t n = strlen(ctx->data_dir);
+    bool slash = n == 0 || ctx->data_dir[n - 1] == '/' || ctx->data_dir[n - 1] == '\\';
+    snprintf(out, size, "%s%s%s", ctx->data_dir, slash ? "" : "/", BD_CONTROLS_FILE);
+    return true;
+}
+
+bool bd_ui_slide_load(const GameContext *ctx) {
+    char path[600];
+    return controls_path(ctx, path, sizeof(path)) && bd_controls_load(path);
+}
+
+void bd_ui_slide_save(const GameContext *ctx, bool slide) {
+    char path[600];
+    if (controls_path(ctx, path, sizeof(path)) && !bd_controls_save(path, slide))
+        fprintf(stderr, "warning: could not write %s\n", path);
 }
 
 /* ------------------------------------------------------------------ high-score table */
@@ -418,7 +466,7 @@ void bd_ui_draw_field(const bd_Run *run, bd_UiStyle style, float t, int pop_lane
     if (pop > 0.0f && pop_lane >= 0 && pop_lane < lanes) /* a caught bead: a ring that grows and fades */
         DrawRing((Vector2){lane_x(lanes, pop_lane), BD_PLAYER_Y}, 30.0f + 40.0f * (1.0f - pop),
                  34.0f + 40.0f * (1.0f - pop), 0.0f, 360.0f, 32, Fade(lane_color(pop_lane), pop));
-    float px = lane_x(lanes, run->lane);
+    float px = bd_lane_pos_x(lanes, run->lane_pos); /* between two lanes while it glides (slide control) */
     if (style == BD_UI_DODGE) {
         DrawTriangle((Vector2){px, BD_PLAYER_Y - 26}, (Vector2){px - 22, BD_PLAYER_Y + 20},
                      (Vector2){px + 22, BD_PLAYER_Y + 20}, ARC_COL_TEXT);
@@ -432,7 +480,7 @@ void bd_ui_draw_field(const bd_Run *run, bd_UiStyle style, float t, int pop_lane
 
 static void draw_game(const beat_dodge_State *s, float t) {
     bd_ui_draw_field(&s->run, BD_UI_DODGE, t, -1, 0.0f);
-    float px = lane_x(s->run.lanes, s->run.lane);
+    float px = bd_lane_pos_x(s->run.lanes, s->run.lane_pos);
     if (s->run.hit_flash > 0.0f)
         gfx_fill_below(36, Fade(ARC_COL_RED, s->run.hit_flash));
     for (int h = 0; h < s->lives; h++)
@@ -450,6 +498,15 @@ static void draw_game(const beat_dodge_State *s, float t) {
     if (s->run.time < 2.6f) /* song title card */
         gfx_text_center(s->run.song.title, ARC_SCREEN_W / 2, 250, 54,
                         Fade(ARC_COL_TEXT, arc_clampf((2.6f - s->run.time) / 0.8f, 0.0f, 1.0f)));
+    bd_ui_draw_slide_hint(&s->run);
+}
+
+void bd_ui_draw_slide_hint(const bd_Run *run) {
+    if (!run->slide || run->time >= 2.6f)
+        return;
+    gfx_text_center(arcade_touch_ui() ? "slide a finger to move" : "slide the mouse (or a finger) to move",
+                    ARC_SCREEN_W / 2, 318, 24,
+                    Fade(ARC_COL_CYAN, arc_clampf((2.6f - run->time) / 0.8f, 0.0f, 1.0f)));
 }
 
 /* ------------------------------------------------------------------ play */
@@ -467,10 +524,15 @@ bool bd_ui_select_song(const GameContext *ctx, const char *title, bd_Menu *menu,
     while (arcade_loop_running()) {
         ArcadeInput in;
         arcade_poll(&in);
+        bool slide_before = menu->slide;
         if (in.typed == 'm' || in.typed == 'M') /* the keyboard twin of the DODGE / CATCH buttons */
             bd_menu_set_kind(menu, list, menu->kind == BD_CHART_DODGE ? BD_CHART_CATCH : BD_CHART_DODGE);
+        if (in.typed == 'c' || in.typed == 'C') /* ... and of the SLIDE CONTROL switch */
+            menu->slide = !menu->slide;
         bd_menu_step(menu, &in, list);
         menu_mouse(menu, &in, list);
+        if (menu->slide != slide_before) /* remembered for the next launch */
+            bd_ui_slide_save(ctx, menu->slide);
         t += ARC_DT;
         arcade_frame_begin();
         draw_select(title, list, menu, t);
@@ -506,6 +568,7 @@ void bd_ui_preview_select(const GameContext *ctx, const char *title, bd_ChartKin
         return;
     bd_Menu m;
     bd_menu_init(&m, kind);
+    m.slide = true; /* the preview shows the switch lit (the smoke run plays catch with slide control) */
     m.chart =
         bd_song_kind_chart(&list->songs[0], kind, bd_song_kind_count(&list->songs[0], kind) > 1 ? 1 : 0);
     arcade_loop_begin(&c);
@@ -527,13 +590,16 @@ static beat_dodge_State g_state;
 static bd_Menu g_menu;
 static bool g_menu_ready;
 
-/* One run of the dodge mode. song == NULL: no song files were found, play the built-in song. */
-static GameResult play_dodge(const GameContext *ctx, const bd_Song *song, int chart) {
+/* One run of the dodge mode. song == NULL: no song files were found, play the built-in song. `slide` = slide
+ * control: the mouse or finger moves the player (a phone then has no arrow buttons: the whole screen slides).
+ */
+static GameResult play_dodge(const GameContext *ctx, const bd_Song *song, int chart, bool slide) {
     if (song == NULL)
         beat_dodge_init(&g_state, ctx->seed);
     else
         beat_dodge_use_song(&g_state, song, chart);
     beat_dodge_State *s = &g_state;
+    bd_run_set_slide(&s->run, slide);
 
     Sound tick = {0}; /* metronome for songs without music */
     bool has_music = !ctx->headless && bd_ui_music_start(&s->run);
@@ -542,7 +608,8 @@ static GameResult play_dodge(const GameContext *ctx, const bd_Song *song, int ch
         tick = gfx_make_tone(880.0f, 0.06f, 0.4f);
 
     arcade_loop_begin(ctx);
-    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT); /* two big buttons, and a tap on a lane jumps there */
+    /* two big buttons and a tap on a lane jumps there; with slide control the whole screen is the slider */
+    arcade_touch_scheme(slide ? TOUCH_SCHEME_POINTER : TOUCH_SCHEME_LEFT_RIGHT);
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
@@ -591,22 +658,25 @@ static GameResult play_smoke(const GameContext *ctx) {
         second = *ctx;
         second.max_frames = frames;
     }
+    /* dodge with the standard controls, catch with slide control: both ways are played in every smoke run */
     GameResult r = play_dodge(
-        &first, song, bd_song_kind_chart(song, BD_CHART_DODGE, bd_song_kind_count(song, BD_CHART_DODGE) - 1));
+        &first, song, bd_song_kind_chart(song, BD_CHART_DODGE, bd_song_kind_count(song, BD_CHART_DODGE) - 1),
+        false);
     int catches = bd_song_kind_count(song, BD_CHART_CATCH);
     if (catches > 0)
-        bd_ui_play_catch(&second, song, bd_song_kind_chart(song, BD_CHART_CATCH, catches - 1));
+        bd_ui_play_catch(&second, song, bd_song_kind_chart(song, BD_CHART_CATCH, catches - 1), true);
     return r;
 }
 
 static GameResult play(const GameContext *ctx) {
     int count = bd_songlist_load_assets(ctx->assets_dir, &g_list); /* the songs built into the executable */
     if (count == 0) /* no song files found: the built-in song, dodge only */
-        return play_dodge(ctx, NULL, 0);
+        return play_dodge(ctx, NULL, 0, bd_ui_slide_load(ctx));
     if (ctx->headless)
         return play_smoke(ctx);
     if (!g_menu_ready) {
         bd_menu_init(&g_menu, BD_CHART_DODGE);
+        g_menu.slide = bd_ui_slide_load(ctx); /* what the player chose last time */
         g_menu_ready = true;
     }
     if (!bd_ui_select_song(ctx, BD_TITLE, &g_menu, &g_list)) {
@@ -615,15 +685,15 @@ static GameResult play(const GameContext *ctx) {
     }
     const bd_Song *song = &g_list.songs[g_menu.song];
     if (g_menu.kind == BD_CHART_CATCH)
-        return bd_ui_play_catch(ctx, song, g_menu.chart);
-    return play_dodge(ctx, song, g_menu.chart);
+        return bd_ui_play_catch(ctx, song, g_menu.chart, g_menu.slide);
+    return play_dodge(ctx, song, g_menu.chart, g_menu.slide);
 }
 
 const GameDef game_beat_dodge_def = {
     "beat_dodge",
     BD_TITLE,
     "Dodge or catch the notes of real songs on the beat",
-    "Pick a mode and a song, then Left/Right, 1-4 or a tap on a lane: change lane  Dodge: "
-    "avoid the notes  Catch: be in their lane",
+    "Pick a mode and a song, then Left/Right, 1-4 or a tap on a lane: change lane (or switch on SLIDE "
+    "CONTROL: the mouse or finger moves you)  Dodge: avoid the notes  Catch: be in their lane",
     50,
     play};

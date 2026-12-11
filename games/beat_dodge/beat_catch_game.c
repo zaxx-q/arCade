@@ -40,11 +40,13 @@ static void draw_game(const beat_catch_State *s, float t) {
     if (s->run.time < 2.6f) /* song title card */
         gfx_text_center(s->run.song.title, ARC_SCREEN_W / 2, 250, 54,
                         Fade(ARC_COL_TEXT, arc_clampf((2.6f - s->run.time) / 0.8f, 0.0f, 1.0f)));
+    bd_ui_draw_slide_hint(&s->run);
 }
 
-GameResult bd_ui_play_catch(const GameContext *ctx, const bd_Song *song, int chart) {
+GameResult bd_ui_play_catch(const GameContext *ctx, const bd_Song *song, int chart, bool slide) {
     beat_catch_State *s = &g_state;
     beat_catch_use_song(s, song, chart);
+    bd_run_set_slide(&s->run, slide);
 
     Sound tick = {0}; /* metronome for songs without music */
     bool has_music = !ctx->headless && bd_ui_music_start(&s->run);
@@ -57,7 +59,8 @@ GameResult bd_ui_play_catch(const GameContext *ctx, const bd_Song *song, int cha
         oops = gfx_make_tone(160.0f, 0.12f, 0.35f);
 
     arcade_loop_begin(ctx);
-    arcade_touch_scheme(TOUCH_SCHEME_LEFT_RIGHT); /* two big buttons, and a tap on a lane jumps there */
+    /* two big buttons and a tap on a lane jumps there; with slide control the whole screen is the slider */
+    arcade_touch_scheme(slide ? TOUCH_SCHEME_POINTER : TOUCH_SCHEME_LEFT_RIGHT);
     float t = 0.0f;
     while (arcade_loop_running()) {
         ArcadeInput in;
