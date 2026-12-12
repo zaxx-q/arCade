@@ -20,7 +20,7 @@ Leaderboard online menyala secara bawaan. Saat pertama dibuka ada layar pemberit
 Kalau menyala, L membuka leaderboard langsung di tab Online (Tab: pindah ke skor lokal, R: segarkan, O: matikan skor online). Pilihanmu disimpan di state.txt.
 Linux: untuk memeriksa sertifikat server, game memakai file sertifikat CA sistem (paket ca-certificates). Kalau tidak ada, tab Online tampil offline dan tidak ada yang dikirim.
 Android: aplikasi membawa daftar sertifikat tepercayanya sendiri (daftar akar Mozilla) dan hanya meminta izin INTERNET, untuk tab Online. Tidak ada yang dikirim bila sertifikat server tidak cocok.
-Progres Gritty Golf disimpan di gritty_save_<nama>.dat di folder yang sama (satu file per pemain). Hapus file itu untuk mengulang dari level pertama.
+Progres Gritty Golf disimpan per pemain di state.txt, di folder yang sama (file itu juga menyimpan pilihan lain dan tidak untuk dibagikan). File lama gritty_save_<nama>.dat dipindahkan sendiri saat pemain itu pertama membuka game. Untuk mengulang dari level pertama, hapus baris yang diawali gritty_golf|<nama> milik pemain itu.
 
 Command line (opsional):
   arCade --version        tampilkan versi

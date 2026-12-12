@@ -41,9 +41,9 @@ skor = 0 kalau hasilnya negatif
 
 Detail dari kode:
 - **Tidak ada lagi tombol "FINISH & SUBMIT".** Dulu skor hanya dikirim bila pemain menekan `F` (atau tombolnya) dua kali; keluar dengan Esc atau tombol Back membuang skor yang baru dimainkan (progresnya tetap ada di profil, tetapi tidak sampai ke leaderboard). Sekarang skor dikirim **bagaimanapun pemain kembali ke hub**: Esc, Back di HP, atau layar ending (Space/Enter/klik setelah 25 level selesai, yang tetap kembali ke hub sendiri).
-- **Skor mana yang dikirim** (`gritty_golf_score_to_send`): skor profil bila lebih tinggi dari skor terbaik yang sudah diserahkan ke hub (`sent_score`), selain itu 0 dan tidak ada yang dicatat. Jadi kunjungan yang tidak menyelesaikan level baru dan tidak memperbaiki rekor tidak menambah baris di leaderboard, tetapi sekali skor naik, ia masuk walaupun pemain pergi lewat Esc. `sent_score` diingat di `<profil>.sent` (satu angka di `gritty_save_<nama>.dat.sent`), jadi bila aplikasi dimatikan sebelum pemain kembali ke hub (HP menutup aplikasi di latar belakang), skor itu masuk pada kunjungan berikutnya; profil dari versi lama yang punya progres tanpa catatan ini mengirim skornya sekali pada kepergian pertama. Catatan yang rusak, negatif, atau hilang berarti "belum ada yang dikirim"; tanpa folder data (smoke, tes) catatan hanya di memori.
+- **Skor mana yang dikirim** (`gritty_golf_score_to_send`): skor profil bila lebih tinggi dari skor terbaik yang sudah diserahkan ke hub (`sent_score`), selain itu 0 dan tidak ada yang dicatat. Jadi kunjungan yang tidak menyelesaikan level baru dan tidak memperbaiki rekor tidak menambah baris di leaderboard, tetapi sekali skor naik, ia masuk walaupun pemain pergi lewat Esc. `sent_score` diingat di baris profil pemain itu di `state.txt` (bidang `<terkirim>`), jadi bila aplikasi dimatikan sebelum pemain kembali ke hub (HP menutup aplikasi di latar belakang), skor itu masuk pada kunjungan berikutnya; profil dari versi lama yang punya progres tanpa catatan ini mengirim skornya sekali pada kepergian pertama. Catatan `.sent` lama yang rusak, negatif, atau hilang berarti "belum ada yang dikirim"; tanpa folder data (smoke, tes) catatan hanya di memori.
 - Hasil yang dikirim ke hub: `score = gritty_golf_score_to_send(...)` (0 bila tidak ada yang baru), `finished = score > 0`, lalu `gritty_golf_mark_sent` mencatat bahwa skor itu sudah diserahkan. Hub mencatat satu baris leaderboard (dan menampilkan layar hasil) hanya bila `finished`.
-- Progres (level selesai dan rekor tembakan dan waktu) disimpan per pemain di `<data_dir>/gritty_save_<nama>.dat`. Engine menulisnya otomatis begitu sebuah level selesai (`write_save` di `gg/game.c`), jadi progres tetap ada walaupun aplikasi dimatikan paksa. Pengaturan aim assist tidak disimpan: setiap permainan mulai dengan aim assist mati.
+- Progres (level selesai dan rekor tembakan dan waktu) disimpan per pemain sebagai **satu baris** di `<data_dir>/state.txt` (pemilik `gritty_golf`; formatnya ada di `docs/ARCHITECTURE.md`), bukan lagi satu file per pemain. Engine tidak menulis apa pun (jalur simpannya `""`, `gg/VENDORED.md` patch 2): `gritty_golf_step` membandingkan data simpanan engine dengan yang terakhir tertulis dan menyimpan pada langkah yang sama begitu sebuah level selesai atau rekor membaik (seperti autosave engine dulu), jadi progres tetap ada walaupun aplikasi dimatikan paksa. Waktu bermain ikut tersimpan saat level selesai dan saat game ditutup, tidak setiap detik. Pemain lama dipindahkan sekali: `gritty_save_<nama>.dat` dan `.sent`-nya dibaca saat pemain itu pertama membuka game, ditulis sebagai baris baru, dan dihapus hanya setelah baris itu dibaca ulang dan identik; file lama yang rusak diganti nama menjadi `.bad` seperti dulu, dan baris `state.txt` yang rusak dianggap tidak ada (simpanan berikutnya menggantikannya). Pengaturan aim assist tidak disimpan: setiap permainan mulai dengan aim assist mati.
 - Saat dibuka lagi, permainan lanjut di level pertama yang belum selesai; level lain dipilih lewat pilih level.
 
 ## Cara kerja per frame
@@ -93,11 +93,13 @@ Aset ada di `assets/gritty_golf/` (tekstur, font Silkscreen, 6 file WAV).
 | `ready` | `bool` | `true` kalau `game.level` sudah dialokasikan; `gritty_golf_shutdown` harus dipanggil tepat sekali |
 | `finished` | `bool` | pemain keluar dari layar ending (cara keluar lain diurus loop arCade) |
 | `sent_score` | `int` | skor terbaik yang sudah diserahkan ke hub |
-| `sent_path` | `char[560]` | tempat `sent_score` disimpan (`<profil>.sent`); kosong = hanya di memori |
 | `mute_toggled` | `bool` | `M` ditekan; front-end membaca lalu menghapusnya |
 | `frames` | `int` | jumlah langkah yang sudah dijalankan |
 | `quiet_frames` | `int` | frame sejak ketikan terakhir (0..6), untuk meredam auto-repeat |
-| `save_path` | `char[512]` | file profil; `""` = jangan pernah menulis ke disk (test dan smoke) |
+| `state_path` | `char[512]` | `state.txt` tempat profil disimpan; `""` = jangan pernah menulis ke disk (test dan smoke) |
+| `profile_key` | `char[32]` | kunci pemain di baris profil ("andi_putra") |
+| `stored` | `SaveData` | profil seperti yang tertulis di `state.txt`; selisih dengan data engine berarti "simpan lagi" |
+| `retry_frame` | `int` | setelah tulis yang gagal: frame pertama yang boleh mencoba lagi (5 detik kemudian, bukan 60 kali per detik) |
 
 Field penting `Game` (`gg/game.h`), milik engine:
 
@@ -118,13 +120,15 @@ Field penting `Game` (`gg/game.h`), milik engine:
 | Fungsi | Tugas | Dipanggil dari |
 |--------|-------|----------------|
 | `gritty_golf_init` | profil "Player" kosong di memori, level 0, tanpa file | `play()`, test |
-| `gritty_golf_open_profile` | memuat atau membuat `gritty_save_<nama>.dat`, file rusak diganti nama menjadi `.bad`, lanjut di level pertama yang belum selesai | `play()`, test |
-| `gritty_golf_step` | satu tick: terjemahkan input, jalankan engine | `play()`, test |
+| `gritty_golf_open_profile` | memuat atau membuat profil pemain (baris di `state.txt`), memindahkan file lama bila ada, lanjut di level pertama yang belum selesai | `play()`, test |
+| `gritty_golf_step` | satu tick: terjemahkan input, jalankan engine, lalu simpan profil bila level selesai atau rekor membaik | `play()`, test |
 | `translate_input` (static) | `ArcadeInput` menjadi `Input` engine | `gritty_golf_step` |
 | `take_key` (static) | mengambil karakter ketikan dengan peredam auto-repeat | `translate_input` |
 | `gritty_golf_score_to_send` | skor profil bila di atas `sent_score`, selain itu 0 | `play()`, test |
-| `gritty_golf_mark_sent` | mencatat (di memori dan `<profil>.sent`) bahwa skor profil sudah diserahkan; tidak pernah menurunkan | `play()`, test |
-| `read_sent_score` (static) | angka di `<profil>.sent`; apa pun yang bukan angka tidak negatif berarti 0 | `gritty_golf_open_profile` |
+| `gritty_golf_mark_sent` | mencatat (di memori dan di baris profil) bahwa skor profil sudah diserahkan; tidak pernah menurunkan | `play()`, test |
+| `persist`, `store_profile` (static) | menulis baris profil; hanya baris pemain itu yang diganti, baris lain disalin apa adanya, pemain paling lama dilupakan di atas 64 | `gritty_golf_step`, `shutdown`, `mark_sent` |
+| `encode_line`, `decode_line` (static) | profil menjadi `kunci|terkirim|hex` dan kembali; `decode_line` memeriksa magic, versi, checksum, dan batas angka seperti `Save_Load` | `store_profile`, `read_profile` |
+| `import_old_profile`, `read_sent_score` (static) | memindahkan `gritty_save_<nama>.dat` dan `.sent` lama (`.sent` yang bukan angka tidak negatif berarti 0) | `gritty_golf_open_profile` |
 | `gritty_golf_score` | `Save_Score` dari profil | `play()`, test |
 | `gritty_golf_is_over` | apakah pemain sudah selesai | `play()`, test |
 | `gritty_golf_rect_*` | satu fungsi per persegi klik, dipakai menggambar **dan** menangani klik | logic, render, test |
@@ -174,11 +178,16 @@ Dua test terdaftar: `gritty_golf.engine` (test bawaan engine upstream, 12 file `
 | `test_canvas_icons`, `test_panel_buttons`, `test_stage_select_dialog` | ikon dan tombol panel bekerja, dialog pilih level menutup, memilih, dan membekukan dunia |
 | `test_keys`, `test_typed_key_repeat_is_debounced` | R, L, P, F, M; auto-repeat tidak mengulang tombol |
 | `test_the_score_to_send_is_what_is_new` | tidak ada skor baru berarti 0; level baru atau rekor lebih baik mengirim skor profil; sekali dicatat tidak dikirim lagi; skor lebih rendah dari yang sudah diserahkan tidak dikirim dan tidak menurunkan catatan; hasilnya sama apa pun cara pemain pergi |
-| `test_what_was_handed_over_is_remembered_with_the_profile` | catatan `.sent` ditulis hanya sesudah `mark_sent`; kunjungan berikutnya tahu skor itu sudah masuk, progres baru dikirim, skor yang tidak sempat diserahkan (aplikasi dimatikan) masuk di kunjungan berikutnya, profil lama tanpa catatan mengirim skornya, catatan sampah atau negatif berarti 0 |
+| `test_what_was_handed_over_is_remembered_with_the_profile` | catatan terkirim ikut di baris profil dan ditulis hanya sesudah `mark_sent`; kunjungan berikutnya tahu skor itu sudah masuk, progres baru dikirim, skor yang tidak sempat diserahkan (aplikasi dimatikan) masuk di kunjungan berikutnya |
 | `test_replay_of_level_zero_scores` | solusi level 0 dari `solutions.h` selesai dengan 1 tembakan, skor antara 900 dan 960, dan selesai satu level bukan akhir permainan |
 | `test_full_campaign_ends_with_the_action_button` | 25 level selesai, layar ending, aksi mengakhiri permainan |
-| `test_profile_roundtrip`, `test_all_cleared_profile_starts_on_the_last_level` | simpan dan muat profil (termasuk file rusak menjadi `.bad`), profil tamat mulai di level terakhir |
-| `test_in_memory_run_writes_no_file` | tanpa `save_path`, tidak ada file yang ditulis |
+| `test_profile_roundtrip`, `test_all_cleared_profile_starts_on_the_last_level` | simpan dan muat profil (satu baris, tanpa file sendiri; huruf besar kecil dan garis miring akhir tidak membuat profil lain), profil tamat mulai di level terakhir |
+| `test_profiles_share_the_file_with_everyone_else` | beberapa pemain di satu `state.txt`; baris pemilik lain dan baris game yang tidak dikenal utuh, urutan baris tetap |
+| `test_a_better_record_is_saved`, `test_the_time_played_is_saved_when_the_game_closes` | rekor lebih sedikit tembakan atau lebih cepat disimpan; waktu bermain tidak ditulis tiap detik tetapi tidak hilang saat game ditutup |
+| `test_only_the_oldest_player_is_forgotten_when_the_file_is_full` | 64 pemain; pemain yang sudah ada tidak menyingkirkan siapa pun, pemain ke-65 menyingkirkan yang paling awal |
+| `test_a_damaged_line_is_never_used`, `test_values_of_a_line_are_clamped` | baris yang diubah satu digit, terpotong, bukan hex, tanpa angka terkirim, terlalu panjang, atau dari versi lain tidak dipakai (pemain mulai baru, simpanan berikutnya menggantikannya); angka di luar batas dijepit seperti `Save_Load` |
+| `test_old_files_move_into_the_state_file_once`, `test_old_files_that_are_odd` | `.dat` asli yang ditulis `Save_Write` dan `.sent` dipindahkan, file lama hilang setelah dibaca ulang identik, baris pemilik lain utuh, file `state.txt` menang bila keduanya ada; `.sent` sampah atau negatif berarti 0, `.dat` rusak menjadi `.bad`, `.sent` saja tetap dibawa |
+| `test_in_memory_run_writes_no_file`, `test_a_write_that_fails_does_not_stop_the_game` | tanpa folder data tidak ada file yang ditulis (tidak juga `.tmp`); folder yang tidak bisa ditulis tidak menghentikan permainan dan tulis ulang menunggu 5 detik |
 | `test_same_input_same_result` | input yang sama menghasilkan hasil yang sama persis |
 | `test_monkey_never_breaks_invariants`, `test_monkey_with_aim_assist` | input acak 20.000 dan 800 frame tidak merusak invarian atau menabrak batas array |
 
@@ -211,8 +220,16 @@ PROSEDUR step(state, input, dt)
         JIKA cmd.action DAN transisi selesai MAKA finished <- benar
         cmd.action <- salah             // engine tidak boleh memulai ulang kampanye
     AKHIR JIKA
-    Game_Tick(game, cmd)                // fisika, pickup, bendera, transisi, simpan
+    Game_Tick(game, cmd)                // fisika, pickup, bendera, transisi
     frames <- frames + 1
+    JIKA ada folder data DAN level/rekor berubah sejak simpanan terakhir DAN sudah waktunya MAKA
+        JIKA simpan_profil gagal MAKA coba lagi 300 frame kemudian
+AKHIR PROSEDUR
+
+PROSEDUR simpan_profil(state)          // satu baris "gritty_golf|kunci|terkirim|hex"
+    baris <- kunci + terkirim + hex(SaveData dengan checksum)
+    tulis ulang baris milik game: baris pemain ini diganti di tempatnya,
+        baris lain disalin apa adanya, pemain paling lama dibuang bila sudah 64
 AKHIR PROSEDUR
 
 FUNGSI score_to_send(state) -> bilangan bulat
@@ -257,9 +274,9 @@ flowchart TD
 | Enum (13) | `gritty_golf_logic.h` : `gritty_golf_PanelButton`; `gg/common.h` : `ScreenId` |
 | Percabangan (5) | `gritty_golf_logic.c` : `translate_input`, `gritty_golf_step` |
 | Perulangan (6) | `gritty_golf_logic.c` : `panel_button_at`, pencarian kotak level di `translate_input` |
-| Fungsi (11) | `gritty_golf_logic.c` : `take_key`, `lower_key`, `join_path`, `gritty_golf_rect_stage_cell` |
+| Fungsi (11) | `gritty_golf_logic.c` : `take_key`, `lower_key`, `profile_key`, `hex_put`, `gritty_golf_rect_stage_cell` |
 | Array (9) | `gg/save.h` : `best_strokes[LEVEL_COUNT]`; `gg/player.h` : `trail[]` (ring buffer) |
 | Pointer (10) | `gritty_golf_logic.c` : `gritty_golf_step(gritty_golf_State *s, ...)`, `translate_input(..., Input *out)` |
-| File handling (13) | `gritty_golf_logic.c` : `gritty_golf_open_profile`; `gg/save.c` : `Save_Load`, `Save_Write` (checksum, file rusak diganti nama menjadi `.bad`) |
+| File handling (13) | `gritty_golf_logic.c` : `gritty_golf_open_profile`, `store_profile`, `import_old_profile` (satu baris per pemain di `state.txt`, ditulis lewat `arc_state_store`); `gg/save.c` : `Save_Load`, `Save_Write` (checksum, file rusak diganti nama menjadi `.bad`) untuk file lama |
 | Rekursif (12) | `gg/algo.c` : merge sort dan quick sort versi rekursif |
 | Searching, sorting (14) | `gg/algo.c` : bubble, insertion, selection sort, pencarian linear dan binary; `gg/raster.c` memakai insertion sort |

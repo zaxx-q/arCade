@@ -18,6 +18,7 @@ online_cache.txt
 identity.txt
 gritty_save_*.dat
 gritty_save_*.bad
+gritty_save_*.sent
 master_juggler_progress.txt
 # keep VS Code shared config, ignore the rest
 .vscode/*
