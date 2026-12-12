@@ -44,8 +44,8 @@ arCade: a hub plus a collection of small games in **plain C99** drawn with **ray
 core/include/arcade/  pure-C headers (game.h = contract, input.h, rng.h, mathx.h, leaderboard.h, assets.h, sandbox.h, ...); gfx.h = raylib helpers
 core/src/             pure-C implementations (unit-tested)      core/gfx/  raylib helpers (window, loop, drawing)
 app/                  hub: main.c (CLI + state machine), screens.c (menu, leaderboard), backdrop.c (live Synthwave City or sand), smoke.c
-games/<id>/           one game ON THE HUB MENU: <id>_logic.[ch] (pure) + <id>_game.c (raylib) + tests/ + GAME.md + AGENTS.md
-deferred/<id>/        same layout, but kept off the menu: still built, tested and smoke-tested; unlocked in the hub by the vault (docs/DEFERRED.md)
+games/<id>/           one game, ON THE HUB MENU: <id>_logic.[ch] (pure) + <id>_game.c (raylib) + tests/ + GAME.md + AGENTS.md
+deferred/             empty parking lot: a game moved here is still built, tested and smoke-tested but not on the menu until `arCade --all` (docs/DEFERRED.md)
 android/               manifest + icon of the Android .apk (no Gradle, no Java: docs/ANDROID.md)
 games/_template/      source of `tools/new_game.cmake` (placeholders @ID@ @TITLE@ @OWNER@; never compiled directly)
 cmake/                helpers: arcade_add_game(), registry generator, raylib fetch, warnings, MinGW toolchain
@@ -59,10 +59,10 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 | For | Reference | Key patterns |
 |-----|-----------|--------------|
 | New game from scratch | `games/_template/` | logic/front-end split, REQUIRED loop calls, tests |
-| Recursion + generator tests | `deferred/echo_maze/` | `carve()`, "every level of many seeds is a solvable perfect maze" test, BFS path helpers shared with the tests |
-| Deterministic replay | `deferred/ghost_loop/` | fixed steps, shared `move_actor()` |
-| Turn-based + algorithms | `deferred/sort_it/` | `core/sortlib`, optimal-play test |
-| Big static state + engine reuse | `deferred/sandbox/` | `static` state, `core/sandbox` |
+| Recursion + generator tests | `games/echo_maze/` | `carve()`, "every level of many seeds is a solvable perfect maze" test, BFS path helpers shared with the tests |
+| Deterministic replay | `games/ghost_loop/` | fixed steps, shared `move_actor()` |
+| Turn-based + algorithms | `games/sort_it/` | `core/sortlib`, optimal-play test |
+| Big static state + engine reuse | `games/sandbox/` | `static` state, `core/sandbox` |
 | File parsing with validation | `games/beat_dodge/beat_dodge_logic.c` | `bd_song_load` rejects bad input |
 | Wrapping a third-party engine | `games/gritty_golf/` | vendored `gg/` + pure adapter, `gg/VENDORED.md` patch list |
 
@@ -97,7 +97,7 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 ## Key Decisions
 - Strict `-std=c99 -Wall -Wextra -Wpedantic -Werror`; no VLAs, no `conio.h`, no `system()`, no C++.
 - Game logic never includes raylib (`ARCADE_LOGIC_ONLY` preset proves it) so it is unit-tested and smoke-tested headless.
-- Games are discovered automatically from `games/<id>/` and `deferred/<id>/` (no shared file to edit). Which folder a game sits in decides whether the hub menu lists it; moving the folder is the only change needed (ids, scores and CI stay the same). See `docs/DEFERRED.md`.
+- Games are discovered automatically from `games/<id>/` and `deferred/<id>/` (no shared file to edit). Every game lives in `games/`, so the menu lists all of them from the start: when `deferred/` holds nothing the hub opens the whole list at once. Which folder a game sits in still decides whether the menu lists it; moving the folder is the only change needed (ids, scores and CI stay the same). See `docs/DEFERRED.md`.
 - Versions: git tags + Conventional Commits (`tools/next_version.sh`); workflows never commit.
 
 ## Boundaries
@@ -122,7 +122,7 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 - Commit `build/`, `scores.txt`, `state.txt`, secrets; push directly to `main`; edit generated files (`build/**/generated`, `docs/raylib_subset.md`)
 
 ## Codebase State
-- 18 games run and are unit-tested: 4 on the hub menu (`games/`: `beat_dodge` (Dodge and Catch modes), `different_color`, `gritty_golf`, `loop_lap`) and 14 in `deferred/` (reachable through the hub vault or `arCade --all`). `deferred/synthwave_city` is also the hub's live backdrop (`app/backdrop.c` runs it as a guest behind the menu, through `synthwave_city_session.h`), so that folder must exist. `gritty_golf` is a complete vendored game (25 levels) wrapped by an adapter; `different_color`, `loop_lap` and most of `deferred/` are complete ports of rules from the sibling project `simple-games`, and `deferred/synthwave_city` is a C port (bit-exact city plan and song) of the MIT-licensed web project Synthwave_City (see `THIRD_PARTY_NOTICES.md`); no placeholders are left: `deferred/time_shooter`, `deferred/absorb_grow` and `deferred/echo_maze`, the last three, were overhauled into full games (see their `GAME.md`); the few `TODO(<owner>)` comments (`grep -rn "TODO(" games deferred core app`) are small future improvements, not missing mechanics.
+- 18 games run and are unit-tested, all in `games/` and all on the hub menu from the start (`deferred/` is an empty parking lot, see `docs/DEFERRED.md`): `beat_dodge` (Dodge and Catch modes), `different_color`, `gritty_golf`, `loop_lap` and 14 more. `games/synthwave_city` is also the hub's live backdrop (`app/backdrop.c` runs it as a guest behind the menu, through `synthwave_city_session.h`), so that folder must exist. `gritty_golf` is a complete vendored game (25 levels) wrapped by an adapter; `different_color`, `loop_lap` and most of the others are complete ports of rules from the sibling project `simple-games`, and `games/synthwave_city` is a C port (bit-exact city plan and song) of the MIT-licensed web project Synthwave_City (see `THIRD_PARTY_NOTICES.md`); no placeholders are left: `games/time_shooter`, `games/absorb_grow` and `games/echo_maze`, the last three, were overhauled into full games (see their `GAME.md`); the few `TODO(<owner>)` comments (`grep -rn "TODO(" games core app`) are small future improvements, not missing mechanics.
 - Not verified locally: Windows MSVC build and native Windows runs (CI job `windows-msvc` is non-blocking until green once); the Android build outside CI (CI compiled it with the real NDK and the owner confirmed the app, Online tab over mbedTLS, and accelerometer controls on a phone; this sandbox cannot, and the newest touch schemes and the OpenGL ES 3.0 GPU city are unit/smoke-tested only (`tools/check_es3.sh` runs the ES 3.0 path on Mesa) and the Online tab over mbedTLS is also tested locally against a test server (`tools/tests/test_online_tls.sh`); see `docs/ANDROID.md`).
 
 ## Terminology
@@ -138,8 +138,7 @@ assets/               compiled INTO the executable (beatmaps/, fonts/, gritty_go
 |-----------|------|
 | `core/` | [core/AGENTS.md](./core/AGENTS.md) |
 | `games/` | [games/AGENTS.md](./games/AGENTS.md) (the game contract) |
-| `games/<id>/` | [beat_dodge](./games/beat_dodge/AGENTS.md), [different_color](./games/different_color/AGENTS.md), [gritty_golf](./games/gritty_golf/AGENTS.md), [loop_lap](./games/loop_lap/AGENTS.md) |
-| `deferred/<id>/` | same contract as `games/`; [absorb_grow](./deferred/absorb_grow/AGENTS.md), [bw_reflex](./deferred/bw_reflex/AGENTS.md), [echo_maze](./deferred/echo_maze/AGENTS.md), [ghost_loop](./deferred/ghost_loop/AGENTS.md), [laser_mirrors](./deferred/laser_mirrors/AGENTS.md), [master_juggler](./deferred/master_juggler/AGENTS.md), [new_star](./deferred/new_star/AGENTS.md), [post_it](./deferred/post_it/AGENTS.md), [sandbox](./deferred/sandbox/AGENTS.md), [sort_it](./deferred/sort_it/AGENTS.md), [spike_dart](./deferred/spike_dart/AGENTS.md), [synthwave_city](./deferred/synthwave_city/AGENTS.md), [time_shooter](./deferred/time_shooter/AGENTS.md), [tower_stacker](./deferred/tower_stacker/AGENTS.md) |
+| `games/<id>/` | [absorb_grow](./games/absorb_grow/AGENTS.md), [beat_dodge](./games/beat_dodge/AGENTS.md), [bw_reflex](./games/bw_reflex/AGENTS.md), [different_color](./games/different_color/AGENTS.md), [echo_maze](./games/echo_maze/AGENTS.md), [ghost_loop](./games/ghost_loop/AGENTS.md), [gritty_golf](./games/gritty_golf/AGENTS.md), [laser_mirrors](./games/laser_mirrors/AGENTS.md), [loop_lap](./games/loop_lap/AGENTS.md), [master_juggler](./games/master_juggler/AGENTS.md), [new_star](./games/new_star/AGENTS.md), [post_it](./games/post_it/AGENTS.md), [sandbox](./games/sandbox/AGENTS.md), [sort_it](./games/sort_it/AGENTS.md), [spike_dart](./games/spike_dart/AGENTS.md), [synthwave_city](./games/synthwave_city/AGENTS.md), [time_shooter](./games/time_shooter/AGENTS.md), [tower_stacker](./games/tower_stacker/AGENTS.md) |
 | `.github/` | [.github/AGENTS.md](./.github/AGENTS.md) |
 
 > **Agents**: when you read or edit files in a listed directory, load its AGENTS.md first.

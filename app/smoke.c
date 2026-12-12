@@ -45,10 +45,10 @@ static void sample_online(AppState *app) {
     }
 }
 
-/* Renders each hub screen (name, menu, archive, result, leaderboard) with sample data, so CI and the README
- * screenshots cover the hub UI too. Most of them show the default backdrop (the city); one shows the menu on
- * the sand with the vault, and one shows the menu hidden while the player flies. Returns the number of failed
- * screenshots. */
+/* Renders each hub screen (name, menu, parked games, result, leaderboard) with sample data, so CI and the
+ * README screenshots cover the hub UI too. Most of them show the default backdrop (the city); one shows the
+ * menu on the sand with the vault, and one shows the menu hidden while the player flies. Returns the number
+ * of failed screenshots. */
 static int run_hub_previews(const CliOptions *opt, AppState *app, const char *data_dir,
                             const char *assets_dir, int *ran) {
     static const char *const names[] = {"Ana", "Budi", "Citra", "Dewi", "Eko", "Fajar", "Gita"};
@@ -99,14 +99,25 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
     for (int which = 0; which < PREVIEW_COUNT; which++) {
         if (which == PREVIEW_RESULT && app->last_game == NULL)
             continue;
-        backdrop_set_mode(which == PREVIEW_MENU_SANDBOX ? BACKDROP_SANDBOX : BACKDROP_CITY);
+        backdrop_set_mode(which == PREVIEW_MENU_SANDBOX || which == PREVIEW_TUB_FULL ? BACKDROP_SANDBOX
+                                                                                     : BACKDROP_CITY);
         backdrop_set_flying(which == PREVIEW_FLY);
-        if (which == PREVIEW_ARCHIVE) { /* from here on the vault is open, as if the player had filled it */
-            app_open_archive(app);
-            backdrop_vault_open_now();
-            app->archive_toast = 3.0f;
+        if (which ==
+            PREVIEW_TUB_FULL) { /* a hand holds the right mouse button over the tub until it is full */
+            int mx = 0, my = 0, poured = 0;
+            backdrop_tub_mouth(&mx, &my);
+            while (backdrop_tub_fills() == 0 && poured++ < 900)
+                backdrop_update(false, true, mx, my);
+            (void)backdrop_tub_take_filled(); /* the preview shows the message, set here */
+            app->tub_toast = 3.0f;
         }
-        if (which == PREVIEW_ARCHIVE_END)
+        if (which ==
+            PREVIEW_PARKED) { /* nothing is parked for real: the last four stand in, for the divider */
+            app->listed_count = app->game_count - 4;
+            app->deferred_count = 4;
+            app->archive_open = true;
+        }
+        if (which == PREVIEW_PARKED_END)
             app->selected = app->game_count - 1;
         if (which == PREVIEW_RESULT)
             app->selected = 1 < app->game_count ? 1 : 0;
@@ -119,7 +130,7 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
         ctx.headless = true;
         /* the sand needs a moment to settle; the city is slow on the CPU rasteriser and one frame is enough
          */
-        int preview_frames = which == PREVIEW_MENU_SANDBOX ? 150 : 60;
+        int preview_frames = which == PREVIEW_MENU_SANDBOX ? 150 : which == PREVIEW_TUB_FULL ? 40 : 60;
         ctx.max_frames = opt->frames < preview_frames ? opt->frames : preview_frames;
         ctx.data_dir = data_dir;
         ctx.assets_dir = assets_dir;
@@ -141,6 +152,11 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
             screens_draw_preview(app, which, t);
             arcade_frame_end();
         }
+        if (which == PREVIEW_PARKED_END) { /* back to the real list for the screens that follow */
+            app->listed_count = app->game_count;
+            app->deferred_count = 0;
+            app->selected = 1 < app->game_count ? 1 : 0;
+        }
         bool ok = arcade_screenshot_ok();
         printf("SMOKE %-14s frames<=%d screenshot=%s -> %s\n", screens_preview_name(which), ctx.max_frames,
                shot, ok ? "OK" : "FAIL");
@@ -152,36 +168,54 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
     return failed;
 }
 
-/* End-to-end check of the archive unlock, with the real scene: (1) nobody touches the hub for a long time and
- * the vault must stay closed (the ambient sand and water never fill it by accident); (2) a player holding the
- * right mouse button over the vault opens it within a few seconds. Returns 1 if a check failed. */
-static int run_vault_check(const CliOptions *opt, int *ran) {
+/* End-to-end check of the tub, with the real scene: (1) nobody touches the hub for a long time and the tub
+ * must stay empty (the ambient sand and water never fill it by accident); (2) a player holding the right
+ * mouse button over it fills it within a few seconds, and that sets off the fireworks and the message (once);
+ * (3) left alone it drains, is swept and closes again; (4) it can be filled a second time. Returns 1 if a
+ * check failed. */
+static int run_tub_check(const CliOptions *opt, int *ran) {
     backdrop_init(opt->seed);
-    backdrop_set_mode(BACKDROP_SANDBOX); /* the vault is part of the sand scene */
+    backdrop_set_mode(BACKDROP_SANDBOX); /* the tub is part of the sand scene */
     for (int i = 0; i < 6000; i++)       /* 100 seconds of an idle hub */
         backdrop_update(false, false, 0, 0);
-    bool idle_ok = !backdrop_vault_is_open() && backdrop_vault_progress() < 0.2f;
+    bool idle_ok = backdrop_tub_fills() == 0 && backdrop_tub_progress() < 0.2f && !backdrop_tub_take_filled();
 
     int mx = 0, my = 0;
-    backdrop_vault_mouth(&mx, &my);
+    backdrop_tub_mouth(&mx, &my);
     int frames = 0;
-    while (frames < 600 && !backdrop_vault_is_open()) {
-        backdrop_update(false, true, mx, my); /* right mouse button held above the vault */
+    while (frames < 600 && backdrop_tub_fills() == 0) {
+        backdrop_update(false, true, mx, my); /* right mouse button held above the tub */
         frames++;
     }
-    bool pour_ok = backdrop_vault_is_open();
+    bool pour_ok = backdrop_tub_fills() == 1 && backdrop_tub_open();
+    bool event_ok = backdrop_tub_take_filled() && !backdrop_tub_take_filled(); /* once per fill */
+    bool sparks_ok = backdrop_tub_sparks() > 0;
+
+    for (int i = 0; i < 700; i++) /* hands off: it drains, is swept, closes */
+        backdrop_update(false, false, 0, 0);
+    bool closes_ok = !backdrop_tub_open() && backdrop_tub_progress() < 0.2f && backdrop_tub_sparks() == 0;
+
+    int again = 0;
+    while (again < 600 && backdrop_tub_fills() < 2) {
+        backdrop_update(false, true, mx, my);
+        again++;
+    }
+    bool twice_ok = backdrop_tub_fills() == 2 && backdrop_tub_take_filled();
     backdrop_shutdown();
-    printf("SMOKE %-14s idle 6000 frames stays closed=%s, pouring opens it after %d frames=%s -> %s\n",
-           "hub_vault", idle_ok ? "yes" : "NO", frames, pour_ok ? "yes" : "NO",
-           idle_ok && pour_ok ? "OK" : "FAIL");
+    bool ok = idle_ok && pour_ok && event_ok && sparks_ok && closes_ok && twice_ok;
+    printf(
+        "SMOKE %-14s idle 6000 frames stays empty=%s, pouring fills it after %d frames=%s, message once=%s, "
+        "fireworks=%s, closes again=%s, fills a second time=%s -> %s\n",
+        "hub_tub", idle_ok ? "yes" : "NO", frames, pour_ok ? "yes" : "NO", event_ok ? "yes" : "NO",
+        sparks_ok ? "yes" : "NO", closes_ok ? "yes" : "NO", twice_ok ? "yes" : "NO", ok ? "OK" : "FAIL");
     (*ran)++;
-    return idle_ok && pour_ok ? 0 : 1;
+    return ok ? 0 : 1;
 }
 
 /* End-to-end check of who holds the city's camera, through the same calls the menu makes: (1) an idle hub
  * keeps the drone flying for a long time; (2) a player who takes the camera and holds W leaves the tour; (3)
  * giving the camera back (Esc) puts the drone in charge again; (4) the same when the backdrop is switched to
- * the sand and back while flying; (5) the archive lists Synthwave City too, so it can be started on its own
+ * the sand and back while flying; (5) the menu lists Synthwave City too, so it can be started on its own
  * while the backdrop's copy exists: afterwards the backdrop must still draw (the two share the renderer's
  * textures). Returns 1 if a check failed. */
 static int run_city_check(const CliOptions *opt, AppState *app, const char *data_dir, const char *assets_dir,
@@ -813,7 +847,7 @@ int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_di
             failed += run_touch_layout_game(g, &ctx, shot, sizeof(shot), opt->out_dir, &ran);
     }
     if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0)
-        failed += run_hub_previews(opt, app, data_dir, assets_dir, &ran) + run_vault_check(opt, &ran) +
+        failed += run_hub_previews(opt, app, data_dir, assets_dir, &ran) + run_tub_check(opt, &ran) +
                   run_city_check(opt, app, data_dir, assets_dir, &ran) + run_touch_check(&ran);
     if (strcmp(opt->smoke_target, "all") == 0 || strcmp(opt->smoke_target, "hub") == 0 ||
         strcmp(opt->smoke_target, "post_it") == 0) {

@@ -43,8 +43,9 @@ function(arcade_add_game)
     arcade_apply_warnings(game_${AG_ID})
   endif()
 
-  # The folder decides whether the hub lists the game: games/<id> = shown on the menu, deferred/<id> =
-  # built, unit-tested and smoke-tested like any other game, but only reachable through the hub's archive.
+  # The folder decides whether the hub lists the game: games/<id> = shown on the menu (every game lives here
+  # now), deferred/<id> = built, unit-tested and smoke-tested like any other game, but kept off the menu until
+  # `arCade --all` (the folder stays as a parking lot, empty).
   get_filename_component(_group_dir "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
   get_filename_component(_group "${_group_dir}" NAME)
   if(_group STREQUAL "deferred")

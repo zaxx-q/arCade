@@ -76,9 +76,9 @@ The online leaderboard checks that it is talking to the real server. A phone giv
 
 raylib's Android platform compiles `android_native_app_glue.c` from the Android NDK into the program: the code that lets a native library act as an Android activity (`NativeActivity`). Copyright (C) 2010 The Android Open Source Project. Apache License 2.0, full text at https://www.apache.org/licenses/LICENSE-2.0. https://developer.android.com/ndk
 
-## Synthwave City (game): `deferred/synthwave_city/`
+## Synthwave City (game): `games/synthwave_city/`
 
-A C99 port of *Synthwave City* by Kris E. Granholm (https://github.com/highsierralabs/Synthwave_City), MIT license (full text at the end of this file). The city, traffic, and song generators, the flight model, and the hologram data (including the made-up ad brand names) were ported from TypeScript to C and matched to the original number for number. The GLSL scene shaders in `deferred/synthwave_city/shaders/` were copied with adjustments to GLSL 3.30: all of them except `bloom_*.frag`, `post.frag`, and the glue files `fullscreen.vert`, `prelude_vs.glsl`, and `prelude_fs.glsl`. No images, fonts, or audio files from that project were copied: the ad images are drawn by code and the sound is rendered by arCade's own synthesizer.
+A C99 port of *Synthwave City* by Kris E. Granholm (https://github.com/highsierralabs/Synthwave_City), MIT license (full text at the end of this file). The city, traffic, and song generators, the flight model, and the hologram data (including the made-up ad brand names) were ported from TypeScript to C and matched to the original number for number. The GLSL scene shaders in `games/synthwave_city/shaders/` were copied with adjustments to GLSL 3.30: all of them except `bloom_*.frag`, `post.frag`, and the glue files `fullscreen.vert`, `prelude_vs.glsl`, and `prelude_fs.glsl`. No images, fonts, or audio files from that project were copied: the ad images are drawn by code and the sound is rendered by arCade's own synthesizer.
 
 The post-processing shaders (`bloom_*.frag`, `post.frag`) follow algorithms from pmndrs/postprocessing (https://github.com/pmndrs/postprocessing, zlib license) and three.js (https://github.com/mrdoob/three.js, MIT license). They were rewritten in GLSL 3.30, not copied, so this is a credit only.
 

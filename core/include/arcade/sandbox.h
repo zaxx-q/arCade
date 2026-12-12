@@ -1,4 +1,4 @@
-/* Falling-sand engine (pure C, no raylib). Used by the hub backdrop AND deferred/sandbox.
+/* Falling-sand engine (pure C, no raylib). Used by the hub backdrop AND games/sandbox.
  *
  * The engine is split over a few files so each one stays readable:
  *   sandbox.c           grid basics (init / get / set / paint / count) and the per-tick loop

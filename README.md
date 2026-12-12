@@ -63,14 +63,14 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
 </table>
 
 <details>
-  <summary><b>Game yang diarsipkan (14 game di <code>deferred/</code>)</b></summary>
+  <summary><b>Game lainnya (14 game, semuanya juga ada di menu hub)</b></summary>
   <br/>
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/echo_maze/GAME.md">Echo Maze</a></h3>
-      <a href="deferred/echo_maze/GAME.md">
+      <h3><a href="games/echo_maze/GAME.md">Echo Maze</a></h3>
+      <a href="games/echo_maze/GAME.md">
         <img src="docs/screenshots/echo_maze.png" width="380" alt="Screenshot Echo Maze"/>
       </a>
       <p align="left">
@@ -79,8 +79,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/laser_mirrors/GAME.md">Laser Mirrors</a></h3>
-      <a href="deferred/laser_mirrors/GAME.md">
+      <h3><a href="games/laser_mirrors/GAME.md">Laser Mirrors</a></h3>
+      <a href="games/laser_mirrors/GAME.md">
         <img src="docs/screenshots/laser_mirrors.png" width="380" alt="Screenshot Laser Mirrors"/>
       </a>
       <p align="left">
@@ -91,8 +91,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/ghost_loop/GAME.md">Ghost Loop</a></h3>
-      <a href="deferred/ghost_loop/GAME.md">
+      <h3><a href="games/ghost_loop/GAME.md">Ghost Loop</a></h3>
+      <a href="games/ghost_loop/GAME.md">
         <img src="docs/screenshots/ghost_loop.png" width="380" alt="Screenshot Ghost Loop"/>
       </a>
       <p align="left">
@@ -101,8 +101,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/absorb_grow/GAME.md">Absorb &amp; Grow</a></h3>
-      <a href="deferred/absorb_grow/GAME.md">
+      <h3><a href="games/absorb_grow/GAME.md">Absorb &amp; Grow</a></h3>
+      <a href="games/absorb_grow/GAME.md">
         <img src="docs/screenshots/absorb_grow.png" width="380" alt="Screenshot Absorb &amp; Grow"/>
       </a>
       <p align="left">
@@ -113,8 +113,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/sort_it/GAME.md">Sort It</a></h3>
-      <a href="deferred/sort_it/GAME.md">
+      <h3><a href="games/sort_it/GAME.md">Sort It</a></h3>
+      <a href="games/sort_it/GAME.md">
         <img src="docs/screenshots/sort_it.png" width="380" alt="Screenshot Sort It"/>
       </a>
       <p align="left">
@@ -123,8 +123,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/sandbox/GAME.md">Sandbox</a></h3>
-      <a href="deferred/sandbox/GAME.md">
+      <h3><a href="games/sandbox/GAME.md">Sandbox</a></h3>
+      <a href="games/sandbox/GAME.md">
         <img src="docs/screenshots/sandbox.png" width="380" alt="Screenshot Sandbox"/>
       </a>
       <p align="left">
@@ -135,8 +135,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/time_shooter/GAME.md">Time Shooter</a></h3>
-      <a href="deferred/time_shooter/GAME.md">
+      <h3><a href="games/time_shooter/GAME.md">Time Shooter</a></h3>
+      <a href="games/time_shooter/GAME.md">
         <img src="docs/screenshots/time_shooter.png" width="380" alt="Screenshot Time Shooter"/>
       </a>
       <p align="left">
@@ -145,8 +145,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/post_it/GAME.md">Post It</a></h3>
-      <a href="deferred/post_it/GAME.md">
+      <h3><a href="games/post_it/GAME.md">Post It</a></h3>
+      <a href="games/post_it/GAME.md">
         <img src="docs/screenshots/post_it.png" width="380" alt="Screenshot Post It"/>
       </a>
       <p align="left">
@@ -157,8 +157,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/master_juggler/GAME.md">Master Juggler</a></h3>
-      <a href="deferred/master_juggler/GAME.md">
+      <h3><a href="games/master_juggler/GAME.md">Master Juggler</a></h3>
+      <a href="games/master_juggler/GAME.md">
         <img src="docs/screenshots/master_juggler.png" width="380" alt="Screenshot Master Juggler"/>
       </a>
       <p align="left">
@@ -167,8 +167,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/bw_reflex/GAME.md">BW Reflex</a></h3>
-      <a href="deferred/bw_reflex/GAME.md">
+      <h3><a href="games/bw_reflex/GAME.md">BW Reflex</a></h3>
+      <a href="games/bw_reflex/GAME.md">
         <img src="docs/screenshots/bw_reflex.png" width="380" alt="Screenshot BW Reflex"/>
       </a>
       <p align="left">
@@ -179,8 +179,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/spike_dart/GAME.md">Spike Dart</a></h3>
-      <a href="deferred/spike_dart/GAME.md">
+      <h3><a href="games/spike_dart/GAME.md">Spike Dart</a></h3>
+      <a href="games/spike_dart/GAME.md">
         <img src="docs/screenshots/spike_dart.png" width="380" alt="Screenshot Spike Dart"/>
       </a>
       <p align="left">
@@ -189,8 +189,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/tower_stacker/GAME.md">Tower Stacker</a></h3>
-      <a href="deferred/tower_stacker/GAME.md">
+      <h3><a href="games/tower_stacker/GAME.md">Tower Stacker</a></h3>
+      <a href="games/tower_stacker/GAME.md">
         <img src="docs/screenshots/tower_stacker.png" width="380" alt="Screenshot Tower Stacker"/>
       </a>
       <p align="left">
@@ -201,8 +201,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
   </tr>
   <tr>
     <td width="50%" align="center">
-      <h3><a href="deferred/new_star/GAME.md">New Star</a></h3>
-      <a href="deferred/new_star/GAME.md">
+      <h3><a href="games/new_star/GAME.md">New Star</a></h3>
+      <a href="games/new_star/GAME.md">
         <img src="docs/screenshots/new_star.png" width="380" alt="Screenshot New Star"/>
       </a>
       <p align="left">
@@ -211,8 +211,8 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
       </p>
     </td>
     <td width="50%" align="center">
-      <h3><a href="deferred/synthwave_city/GAME.md">Synthwave City</a></h3>
-      <a href="deferred/synthwave_city/GAME.md">
+      <h3><a href="games/synthwave_city/GAME.md">Synthwave City</a></h3>
+      <a href="games/synthwave_city/GAME.md">
         <img src="docs/screenshots/synthwave_city.png" width="380" alt="Screenshot Synthwave City"/>
       </a>
       <p align="left">
@@ -230,12 +230,12 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
 
 ## Hightlights
 
-- Background hub menjalankan Synthwave City secara langsung: drone terbang sendiri di belakang menu, dan klik di background untuk memainkannya. Simulasi falling-sand dengan vault arsip ada di background sandbox, lewat tombol kecil di menu atau tombol `B`.
+- Background hub menjalankan Synthwave City secara langsung: drone terbang sendiri di belakang menu, dan klik di background untuk memainkannya. Simulasi falling-sand dengan bak batu (isi sampai penuh, lalu kembang api menyala) ada di background sandbox, lewat tombol kecil di menu atau tombol `B`.
 - Skor disimpan di file teks biasa (`scores.txt`) lewat insertion sort, dan pencarian memakai binary search. Game dengan beberapa mode atau level (Beat Dodge & Catch) punya papan skor terpisah per mode, lagu, dan kesulitan. Setiap papan menampilkan skor terbaik tiap pemain (bukan semua percobaan), daftarnya bisa digulir, dan baris pemain yang sedang bermain ditandai.
 - Leaderboard online (opsional): tab Online menampilkan skor semua pemain dari server. Apa saja yang dikirim dan cara mematikannya dijelaskan di bagian [Leaderboard online](#leaderboard-online).
 - Efek suara hub dan klik ritme dibuat langsung lewat kode (audio tone). Hanya Gritty Golf yang membawa 6 file WAV sendiri.
 - Logic di-update pada rate tetap 60 Hz dengan random number generator PCG32, jadi hasil permainan dan replay selalu konsisten.
-- Game terdaftar otomatis dari folder `games/` (tampil di menu) dan `deferred/` (ditunda, hanya lewat arsip); menambah atau memindahkan game tidak perlu mengubah file source hub yang sudah ada.
+- Game terdaftar otomatis dari folder `games/` (semuanya tampil di menu sejak awal); folder `deferred/` (kosong) adalah tempat parkir untuk game yang sementara disembunyikan, tampil hanya dengan `arCade --all`. Menambah atau memindahkan game tidak perlu mengubah file source hub yang sudah ada.
 - Bisa di-build dan dijalankan di Linux, Windows, dan Android (APK arm64 dengan kontrol sentuh; lihat [docs/ANDROID.md](docs/ANDROID.md)).
 
 ---
@@ -287,14 +287,14 @@ Detail setup per platform (paket MSYS2 di Windows, library dev di Linux) ada di 
 
 Ukuran window bebas: window bisa ditarik ke ukuran apa saja (minimal 640 x 360), dipaksa layar penuh oleh window manager, atau dipindah ke layar penuh dengan `F11`. Layar 1280 x 720 diskalakan seragam sebesar mungkin lalu ditaruh di tengah, jadi teks tetap tajam dan tidak ada yang melar; latar belakang, grid, bar HUD, dan Synthwave City memenuhi seluruh window, juga saat rasio window bukan 16:9. Mouse tetap tepat di semua ukuran.
 
-Latar belakang bawaan adalah Synthwave City, dengan drone yang terbang sendiri di belakang menu. Tombol kecil "switch to sandbox" (atau `B`) menukarnya ke latar belakang sandbox, tempat klik kiri menggambar pasir dan klik kanan menggambar air. Di sisi kanan sandbox ada tub batu bergembok bertuliskan "archive": isi sampai penuh dengan pasir atau air untuk membuka arsip game (lihat [docs/DEFERRED.md](docs/DEFERRED.md)).
+Latar belakang bawaan adalah Synthwave City, dengan drone yang terbang sendiri di belakang menu. Tombol kecil "switch to sandbox" (atau `B`) menukarnya ke latar belakang sandbox, tempat klik kiri menggambar pasir dan klik kanan menggambar air. Di sisi kanan sandbox ada bak batu yang bisa diisi dengan pasir atau air. Kalau penuh, kembang api menyala di atasnya dan menu menampilkan pesan "tub full!"; beberapa detik kemudian bak dikosongkan dan ditutup lagi, jadi bisa diisi berulang kali (lihat [docs/DEFERRED.md](docs/DEFERRED.md)).
 
 Flag command line:
 
 ```bash
 arCade --list                # Menampilkan game yang tampil di menu hub (folder games/)
-arCade --list --all          # Menampilkan juga game yang ditunda (folder deferred/)
-arCade --all                 # Menjalankan hub dengan arsip sudah terbuka (untuk developer)
+arCade --list --all          # Menampilkan juga game yang diparkir (folder deferred/, saat ini kosong)
+arCade --all                 # Menjalankan hub dengan game yang diparkir sudah ada di menu (untuk developer)
 arCade --version             # Menampilkan informasi versi
 arCade --size 1920x1080      # Membuka window dengan ukuran tertentu (default 1280x720); pada smoke run: ukuran frame
 arCade --fullscreen          # Mulai dalam layar penuh tanpa border (F11 menukarnya saat berjalan)
@@ -322,7 +322,7 @@ Aturan game dan rendering dipisah dengan tegas:
 
 ```
 app/ (hub menu, leaderboard, smoke runner)
- └── games/<id>/<id>_game.c    (menggambar dan membaca input dengan raylib; deferred/<id>/ sama)
+ └── games/<id>/<id>_game.c    (menggambar dan membaca input dengan raylib)
       ├── core/gfx/            (setup window, frame timing, helper menggambar)
       └── games/<id>/<id>_logic.c (C99 tanpa raylib: state, collision, scoring)
            └── core/src/       (RNG, input monkey, sandbox engine, leaderboard)
@@ -339,7 +339,7 @@ Detail kontrak loop game ada di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): setup toolchain, perintah build yang sering dipakai, dan roadmap.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): struktur sistem dan keputusan desain.
 - [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md): cara membuat game baru dengan script scaffolding.
-- [docs/DEFERRED.md](docs/DEFERRED.md): folder `deferred/`, cara menunda atau mengembalikan game, dan cara kerja arsip di hub.
+- [docs/DEFERRED.md](docs/DEFERRED.md): folder `deferred/` (tempat parkir), cara menyembunyikan atau mengembalikan game, dan latar belakang hub.
 - [docs/SANDBOX.md](docs/SANDBOX.md): aturan cellular automata dan cara menambah material baru.
 - [docs/RELEASING.md](docs/RELEASING.md): konvensi tag dan workflow rilis.
 - [docs/REPORT_GUIDE.md](docs/REPORT_GUIDE.md): pemetaan kebutuhan tugas kuliah ke lokasi kode.

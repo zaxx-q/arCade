@@ -6,6 +6,8 @@ void vault_build(Sandbox *sb, Vault *v, int x, int y, int w, int h) {
     v->w = w;
     v->h = h;
     v->open = false;
+    v->open_ticks = 0;
+    v->fills = 0;
     for (int cy = y; cy < y + h; cy++) /* clear the interior */
         for (int cx = x; cx < x + w; cx++)
             sandbox_set(sb, cx, cy, EL_EMPTY);
@@ -30,16 +32,37 @@ float vault_progress(const Sandbox *sb, const Vault *v) {
     return arc_clampf((float)filled / ((float)capacity * VAULT_OPEN_SHARE), 0.0f, 1.0f);
 }
 
+/* The plug: two floor cells in the middle. */
+static void set_plug(Sandbox *sb, const Vault *v, ElementId el) {
+    int mid = v->x + v->w / 2;
+    sandbox_set(sb, mid - 1, v->y + v->h, el);
+    sandbox_set(sb, mid, v->y + v->h, el);
+}
+
 void vault_open_now(Sandbox *sb, Vault *v) {
     v->open = true;
-    int mid = v->x + v->w / 2;
-    sandbox_set(sb, mid - 1, v->y + v->h, EL_EMPTY); /* the plug: two floor cells in the middle */
-    sandbox_set(sb, mid, v->y + v->h, EL_EMPTY);
+    v->open_ticks = 0;
+    set_plug(sb, v, EL_EMPTY);
+}
+
+void vault_close(Sandbox *sb, Vault *v) {
+    for (int cy = v->y; cy < v->y + v->h; cy++) /* the heap that did not drain (it is a cone, not a pool) */
+        for (int cx = v->x; cx < v->x + v->w; cx++)
+            sandbox_set(sb, cx, cy, EL_EMPTY);
+    set_plug(sb, v, EL_STONE);
+    v->open = false;
+    v->open_ticks = 0;
 }
 
 bool vault_update(Sandbox *sb, Vault *v) {
-    if (v->open || vault_progress(sb, v) < 1.0f)
+    if (v->open) {
+        if (++v->open_ticks >= VAULT_REARM_TICKS)
+            vault_close(sb, v);
+        return false;
+    }
+    if (vault_progress(sb, v) < 1.0f)
         return false;
     vault_open_now(sb, v);
+    v->fills++;
     return true;
 }
