@@ -110,13 +110,13 @@ static FILE *open_for_read(const char *path, bool *from_tmp) {
     *from_tmp = false;
     if (path == NULL || path[0] == '\0')
         return NULL;
-    FILE *fp = fopen(path, "r");
+    FILE *fp = fopen(path, "rb");
     if (fp != NULL)
         return fp;
     char tmp[PATH_LIMIT];
     if (!tmp_path(path, tmp, sizeof(tmp)))
         return NULL;
-    fp = fopen(tmp, "r");
+    fp = fopen(tmp, "rb");
     if (fp == NULL)
         return NULL;
     if (!is_complete(fp)) {
@@ -212,9 +212,9 @@ bool arc_state_store(const char *path, const char *owner, ArcStateEmitFn emit, v
         fclose(in);
         if (rename(tmp, path) != 0)
             return false;
-        in = fopen(path, "r");
+        in = fopen(path, "rb");
     }
-    FILE *out = fopen(tmp, "w");
+    FILE *out = fopen(tmp, "wb");
     if (out == NULL) {
         if (in != NULL)
             fclose(in);
@@ -351,7 +351,7 @@ bool arc_state_import(const char *path, const char *owner, const char *old_file)
         return false;
     if (arc_state_scan(path, owner, NULL, NULL) > 0)
         return false; /* the state file already has an answer: the old file is left alone */
-    FILE *old = fopen(old_file, "r");
+    FILE *old = fopen(old_file, "rb");
     if (old == NULL)
         return false;
     OldFile feed = {old, 0};
@@ -360,7 +360,7 @@ bool arc_state_import(const char *path, const char *owner, const char *old_file)
     if (!stored)
         return false;
 
-    old = fopen(old_file, "r"); /* read both back: the old file goes only when the new lines are the same */
+    old = fopen(old_file, "rb"); /* read both back: the old file goes only when the new lines are the same */
     if (old == NULL)
         return true;
     Compare cmp = {old, feed.taken, true};
