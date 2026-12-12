@@ -4,20 +4,22 @@
  * Demonstrates: structs, arrays, file I/O, string parsing and validation, function pointers, a state machine.
  *
  * WHY IT IS BUILT THIS WAY
- *  - The game never waits for the server. A finished run is written to the OUTBOX (a text file) first and
- * sent later, one request at a time, from the hub's frame loop (lbn_update never blocks).
+ *  - The game never waits for the server. A finished run is written to the OUTBOX (in the state file) first
+ * and sent later, one request at a time, from the hub's frame loop (lbn_update never blocks).
  *  - The server can be unreachable for a long time (no internet, outage). Nothing is lost: the outbox stays
- * on disk, requests are retried with a growing delay, and the last tables received are kept in a CACHE file
+ * on disk, requests are retried with a growing delay, and the last tables received are kept in a CACHE
  * so the Online tab still has something to show.
  *  - The server keeps only the BEST score of each player per table, so the outbox keeps only the best unsent
  *    score per (table, player), and sending the same score twice is harmless.
  *  - Nothing here is a defence against cheating. The files are plain text and the source is public: whatever
  *    the client sends, the SERVER must check it. The token only says "the same install as last time".
  *
- * FILES (next to scores.txt; the app decides the names, an empty path means "do not store")
- *  outbox.txt       unsent runs, one per line:  table|player|score|stamp   (the scores.txt line format)
- *  online_cache.txt last tables received:  "@table|fetched|players" then "rank|player|score|stamp" per row
- *  identity.txt     the install token the server gave out (one line)
+ * STORAGE: three owners' lines in the state file (arcade/state.h; the app decides where it is, an empty path
+ * means "do not store"). The payload of each line is what the three files of the first version held:
+ *  outbox     unsent runs, one line each:  table|player|score|stamp   (the scores.txt line format)
+ *  cache      last tables received:  "@table|fetched|players" then "rank|player|score|stamp" per row
+ *  identity   the install token the server gave out (one line; none while the install is unregistered)
+ * lbn_import_old_files moves the files of that first version (outbox.txt, online_cache.txt, identity.txt) in.
  *
  * WIRE FORMAT: plain text with '|' (no JSON). Every request except register carries the header
  * "Authorization: Bearer <token>". A table is named as in leaderboard.h: "echo_maze" or
@@ -65,7 +67,9 @@ bool lbn_outbox_add(Outbox *ob, const char *table, const char *player, int score
  * player) was queued in the meantime (that one still has to be sent). Returns true when an entry was removed.
  */
 bool lbn_outbox_ack(Outbox *ob, const char *table, const char *player, int sent_score);
-/* Like lb_load/lb_save: -1 when the file is missing, bad lines are skipped, save goes through a temp file. */
+/* The outbox as the "outbox" lines of the state file at `path`. Load: -1 when the file cannot be read, bad
+ * lines are skipped. Save: replaces those lines and nothing else, through a temp file (see arcade/state.h).
+ */
 int lbn_outbox_load(Outbox *ob, const char *path);
 bool lbn_outbox_save(const Outbox *ob, const char *path);
 
@@ -95,6 +99,7 @@ void lbn_cache_init(OnlineCache *c);
  * goes. */
 void lbn_cache_put(OnlineCache *c, const OnlineTable *t);
 const OnlineTable *lbn_cache_get(const OnlineCache *c, const char *key); /* NULL when not cached */
+/* Like the outbox: the "cache" lines of the state file at `path`. */
 int lbn_cache_load(OnlineCache *c, const char *path);
 bool lbn_cache_save(const OnlineCache *c, const char *path);
 
@@ -162,10 +167,10 @@ typedef struct LbnClient {
     char token[LBN_TOKEN_MAX]; /* "" = not registered yet */
     Outbox outbox;
     OnlineCache cache;
-    char outbox_path[256], cache_path[256], token_path[256]; /* "" = do not store */
-    bool storage_error; /* a file could not be written (the app may warn: the data lives in memory only) */
-    LbnJob job;         /* the request that is running, if any */
-    ScoreEntry sending; /* a copy of the outbox entry being sent */
+    char state_path[300]; /* the state file; "" = keep everything in memory only */
+    bool storage_error;   /* a file could not be written (the app may warn: the data lives in memory only) */
+    LbnJob job;           /* the request that is running, if any */
+    ScoreEntry sending;   /* a copy of the outbox entry being sent */
     char requesting[LB_GAME_LEN]; /* the table being fetched */
     char wanted[LB_GAME_LEN];     /* a table the screen asked for ("" = none) */
     int failures;                 /* failed requests in a row */
@@ -176,8 +181,13 @@ typedef struct LbnClient {
 
 /* Starts disabled and empty. The transport is copied. */
 void lbn_init(LbnClient *c, const LbnTransport *transport);
-/* Where the three files live ("" or NULL = keep that one in memory only), then load whatever exists. */
-void lbn_set_paths(LbnClient *c, const char *outbox, const char *cache, const char *token);
+/* The state file the outbox, the cache and the token live in ("" or NULL = keep them in memory only). */
+void lbn_set_state(LbnClient *c, const char *state_path);
+/* Moves the three files of the first version (outbox.txt, online_cache.txt, identity.txt) into the state
+ * file, once each (arc_state_import: only where the state file has no such lines yet, the old file goes after
+ * it was read back). Call it before lbn_load. A path may be "" to skip that file. */
+void lbn_import_old_files(const char *state_path, const char *outbox, const char *cache, const char *token);
+/* Reads whatever the state file holds (a missing file is just an empty start). */
 void lbn_load(LbnClient *c);
 /* The player's choice. Disabled: nothing is queued, nothing is sent. A client without a transport stays
  * disabled. */

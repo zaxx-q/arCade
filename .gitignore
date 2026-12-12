@@ -11,6 +11,7 @@ compile_commands.json
 CMakeUserPresets.json
 # runtime data written next to the executable
 scores.txt
+state.txt
 online.cfg
 outbox.txt
 online_cache.txt

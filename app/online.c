@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "arcade/state.h"
 #include "arcade/str.h"
 #include "net.h"
 
@@ -18,12 +19,8 @@ static long long now_seconds(void) {
     return (long long)time(NULL);
 }
 
-/* "<data dir>/<name>", with a '/' in between when the directory does not end with one. */
-static void data_path(const AppState *app, const char *name, char *out, size_t size) {
-    size_t n = strlen(app->data_dir);
-    bool slash = n > 0 && app->data_dir[n - 1] != '/' && app->data_dir[n - 1] != '\\';
-    snprintf(out, size, "%s%s%s", app->data_dir, slash ? "/" : "", name);
-}
+/* The player's choice: the line "enabled|1" or "enabled|0" of this owner in the state file. */
+#define OWNER_ONLINE "online"
 
 const char *online_server(void) {
     return g_server[0] != '\0' ? g_server
@@ -38,37 +35,24 @@ bool online_enabled(const AppState *app) {
     return app->online_ready && app->lbn.enabled && !app->online_first_run;
 }
 
-/* online.cfg holds one line, "enabled|1" or "enabled|0". Returns 1 for exactly "enabled|1", 0 for anything
- * else that is there, a damaged file included (it must never turn back on what the player turned off), and -1
- * when there is no file at all: the first run, when the default (on) applies after the player has been told.
- */
+/* The "online" line of the state file is "enabled|1" or "enabled|0". Returns 1 for exactly "enabled|1", 0 for
+ * anything else that is there, a damaged line included (it must never turn back on what the player turned
+ * off), and -1 when there is no such line at all: the first run, when the default (on) applies after the
+ * player has been told. */
 static int load_choice(const AppState *app) {
-    FILE *fp = fopen(app->online_cfg_path, "r");
-    if (!fp)
-        return -1;
     char line[64];
-    bool on = fgets(line, sizeof(line), fp) != NULL && strncmp(line, "enabled|1", 9) == 0 &&
-              (line[9] == '\0' || line[9] == '\n' || line[9] == '\r');
-    fclose(fp);
-    return on ? 1 : 0;
+    if (!arc_state_get(app->state_path, OWNER_ONLINE, line, sizeof(line)))
+        return -1;
+    return strcmp(line, "enabled|1") == 0 ? 1 : 0;
 }
 
 static void save_choice(const AppState *app, bool on) {
-    FILE *fp = fopen(app->online_cfg_path, "w");
-    if (!fp) {
-        fprintf(stderr, "warning: could not write %s\n", app->online_cfg_path);
-        return;
-    }
-    fprintf(fp, "enabled|%d\n", on ? 1 : 0);
-    fclose(fp);
+    if (!arc_state_set(app->state_path, OWNER_ONLINE, on ? "enabled|1" : "enabled|0"))
+        fprintf(stderr, "warning: could not write %s\n", app->state_path);
 }
 
 void online_init(AppState *app) {
-    char outbox[600], cache[600], token[600];
-    data_path(app, "online.cfg", app->online_cfg_path, sizeof(app->online_cfg_path));
-    data_path(app, "outbox.txt", outbox, sizeof(outbox));
-    data_path(app, "online_cache.txt", cache, sizeof(cache));
-    data_path(app, "identity.txt", token, sizeof(token));
+    arc_state_path(app->data_dir, app->state_path, sizeof(app->state_path));
 
     const char *env = getenv("ARCADE_ONLINE_URL");
     arc_strlcpy(g_server, (env != NULL && env[0] != '\0') ? env : ARCADE_ONLINE_DEFAULT_URL,
@@ -89,7 +73,16 @@ void online_init(AppState *app) {
         lbn_init(&app->lbn, NULL);
         return;
     }
-    lbn_set_paths(&app->lbn, outbox, cache, token);
+    lbn_set_state(&app->lbn, app->state_path);
+    /* the four files of the first version (online.cfg, outbox.txt, online_cache.txt, identity.txt) move into
+     * the state file once, and are deleted after they were read back */
+    char old_cfg[600], old_outbox[600], old_cache[600], old_token[600];
+    arc_data_path(app->data_dir, "online.cfg", old_cfg, sizeof(old_cfg));
+    arc_data_path(app->data_dir, "outbox.txt", old_outbox, sizeof(old_outbox));
+    arc_data_path(app->data_dir, "online_cache.txt", old_cache, sizeof(old_cache));
+    arc_data_path(app->data_dir, "identity.txt", old_token, sizeof(old_token));
+    arc_state_import(app->state_path, OWNER_ONLINE, old_cfg);
+    lbn_import_old_files(app->state_path, old_outbox, old_cache, old_token);
     lbn_load(&app->lbn);
     int choice = load_choice(app);
     app->online_first_run = choice < 0; /* no answer yet: on by default, but the player is told first */

@@ -6,6 +6,7 @@
 #include "app.h"
 #include "arcade/assets.h"
 #include "arcade/gfx.h"
+#include "arcade/state.h"
 #include "online.h"
 #include "arcade/str.h"
 #include "arcade/version.h"
@@ -129,11 +130,7 @@ int main(int argc, char **argv) {
     if (opt.smoke)
         return smoke_run(&opt, app.data_dir, app.assets_dir);
 
-    snprintf(app.scores_path, sizeof(app.scores_path), "%s%sscores.txt", app.data_dir,
-             (app.data_dir[0] && app.data_dir[strlen(app.data_dir) - 1] != '/' &&
-              app.data_dir[strlen(app.data_dir) - 1] != '\\')
-                 ? "/"
-                 : "");
+    arc_data_path(app.data_dir, "scores.txt", app.scores_path, sizeof(app.scores_path));
     lb_load(&app.lb, app.scores_path); /* a missing file just means "no scores yet" */
     online_init(&app);                 /* the online leaderboard: on by default, after the first-run notice */
     /* app.player stays empty: the name screen is the first one and does not accept an empty name, so nobody

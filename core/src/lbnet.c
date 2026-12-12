@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "arcade/state.h"
 #include "arcade/str.h"
 
 /* ---------------------------------------------------------------- small helpers */
@@ -41,12 +42,6 @@ static bool parse_int(const char *s, int *out) {
     return true;
 }
 
-static void chomp(char *s) {
-    size_t n = strlen(s);
-    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r'))
-        s[--n] = '\0';
-}
-
 /* Copies the next line of *text into `line` (cut at size - 1, without "\r\n") and moves *text past it.
  * false at the end of the text. */
 static bool next_line(const char **text, char *line, size_t size) {
@@ -68,19 +63,10 @@ static bool next_line(const char **text, char *line, size_t size) {
     return true;
 }
 
-/* Files are written to "<path>.tmp" first and renamed, so a crash never leaves half a file (same as lb_save).
- */
-static FILE *open_tmp(const char *path, char *tmp, size_t size) {
-    snprintf(tmp, size, "%s.tmp", path);
-    return fopen(tmp, "w");
-}
-
-static bool commit_tmp(FILE *fp, const char *tmp, const char *path) {
-    if (fclose(fp) != 0)
-        return false;
-    remove(path); /* Windows rename() fails if the target exists */
-    return rename(tmp, path) == 0;
-}
+/* The owners of the lines of the state file (arcade/state.h) that this client keeps. */
+#define OWNER_OUTBOX "outbox"
+#define OWNER_CACHE "cache"
+#define OWNER_TOKEN "identity"
 
 /* ---------------------------------------------------------------- outbox */
 void lbn_outbox_init(Outbox *ob) {
@@ -128,32 +114,35 @@ bool lbn_outbox_ack(Outbox *ob, const char *table, const char *player, int sent_
     return true;
 }
 
+static void outbox_line(const char *text, void *user) {
+    char line[256];
+    ScoreEntry e;
+    arc_strlcpy(line, text, sizeof(line));
+    if (lb_parse_line(line, &e)) /* through add(): the one-per-player rule holds even for an edited file */
+        lbn_outbox_add(user, e.game, e.player, e.score, e.stamp);
+}
+
 int lbn_outbox_load(Outbox *ob, const char *path) {
     lbn_outbox_init(ob);
-    FILE *fp = fopen(path, "r");
-    if (!fp)
+    if (arc_state_scan(path, OWNER_OUTBOX, outbox_line, ob) < 0)
         return -1;
-    char line[256];
-    while (fgets(line, sizeof(line), fp)) {
-        chomp(line);
-        ScoreEntry e;
-        if (lb_parse_line(line,
-                          &e)) /* through add(): the one-per-player rule holds even for an edited file */
-            lbn_outbox_add(ob, e.game, e.player, e.score, e.stamp);
-    }
-    fclose(fp);
     return ob->count;
 }
 
+static bool emit_outbox(ArcStateWriter *w, void *user) {
+    const Outbox *ob = user;
+    char line[160];
+    for (int i = 0; i < ob->count; i++) {
+        snprintf(line, sizeof(line), "%s|%s|%d|%lld", ob->items[i].game, ob->items[i].player,
+                 ob->items[i].score, ob->items[i].stamp);
+        if (!arc_state_put(w, line))
+            return false;
+    }
+    return true;
+}
+
 bool lbn_outbox_save(const Outbox *ob, const char *path) {
-    char tmp[300];
-    FILE *fp = open_tmp(path, tmp, sizeof(tmp));
-    if (!fp)
-        return false;
-    for (int i = 0; i < ob->count; i++)
-        fprintf(fp, "%s|%s|%d|%lld\n", ob->items[i].game, ob->items[i].player, ob->items[i].score,
-                ob->items[i].stamp);
-    return commit_tmp(fp, tmp, path);
+    return arc_state_store(path, OWNER_OUTBOX, emit_outbox, (void *)ob);
 }
 
 /* ---------------------------------------------------------------- requests and answers */
@@ -349,86 +338,91 @@ const OnlineTable *lbn_cache_get(const OnlineCache *c, const char *key) {
     return NULL;
 }
 
+typedef struct CacheLoad {
+    OnlineCache *cache;
+    OnlineTable *cur; /* the table whose rows are being read; NULL after a bad header: skip its rows */
+} CacheLoad;
+
+static void cache_line(const char *text, void *user) {
+    CacheLoad *cl = user;
+    OnlineCache *c = cl->cache;
+    char line[256];
+    arc_strlcpy(line, text, sizeof(line));
+    if (line[0] == '@') {
+        char *f[4];
+        long long fetched = 0;
+        int players = 0;
+        cl->cur = NULL;
+        if (c->count < LBN_CACHE_TABLES && split_fields(line + 1, f, 4) == 3 && f[0][0] != '\0' &&
+            parse_ll(f[1], &fetched) && parse_int(f[2], &players) && players >= 0) {
+            cl->cur = &c->tables[c->count++];
+            memset(cl->cur, 0, sizeof(*cl->cur));
+            lb_sanitize(cl->cur->key, sizeof(cl->cur->key), f[0]);
+            cl->cur->fetched = fetched;
+            cl->cur->players = players;
+        }
+    } else if (cl->cur != NULL && cl->cur->count < LBN_TOP_MAX &&
+               parse_row(line, &cl->cur->rows[cl->cur->count])) {
+        cl->cur->count++;
+    }
+}
+
 int lbn_cache_load(OnlineCache *c, const char *path) {
     lbn_cache_init(c);
-    FILE *fp = fopen(path, "r");
-    if (!fp)
+    CacheLoad cl = {c, NULL};
+    if (arc_state_scan(path, OWNER_CACHE, cache_line, &cl) < 0)
         return -1;
-    char line[256];
-    OnlineTable *cur = NULL; /* the table whose rows are being read; NULL after a bad header: skip its rows */
-    while (fgets(line, sizeof(line), fp)) {
-        chomp(line);
-        if (line[0] == '@') {
-            char *f[4];
-            long long fetched = 0;
-            int players = 0;
-            cur = NULL;
-            if (c->count < LBN_CACHE_TABLES && split_fields(line + 1, f, 4) == 3 && f[0][0] != '\0' &&
-                parse_ll(f[1], &fetched) && parse_int(f[2], &players) && players >= 0) {
-                cur = &c->tables[c->count++];
-                memset(cur, 0, sizeof(*cur));
-                lb_sanitize(cur->key, sizeof(cur->key), f[0]);
-                cur->fetched = fetched;
-                cur->players = players;
-            }
-        } else if (cur != NULL && cur->count < LBN_TOP_MAX && parse_row(line, &cur->rows[cur->count])) {
-            cur->count++;
-        }
-    }
-    fclose(fp);
     return c->count;
 }
 
-bool lbn_cache_save(const OnlineCache *c, const char *path) {
-    char tmp[300];
-    FILE *fp = open_tmp(path, tmp, sizeof(tmp));
-    if (!fp)
-        return false;
+static bool emit_cache(ArcStateWriter *w, void *user) {
+    const OnlineCache *c = user;
+    char line[160];
     for (int i = 0; i < c->count; i++) {
         const OnlineTable *t = &c->tables[i];
-        fprintf(fp, "@%s|%lld|%d\n", t->key, t->fetched, t->players);
-        for (int k = 0; k < t->count; k++)
-            fprintf(fp, "%d|%s|%d|%lld\n", t->rows[k].rank, t->rows[k].player, t->rows[k].score,
-                    t->rows[k].stamp);
+        snprintf(line, sizeof(line), "@%s|%lld|%d", t->key, t->fetched, t->players);
+        if (!arc_state_put(w, line))
+            return false;
+        for (int k = 0; k < t->count; k++) {
+            snprintf(line, sizeof(line), "%d|%s|%d|%lld", t->rows[k].rank, t->rows[k].player,
+                     t->rows[k].score, t->rows[k].stamp);
+            if (!arc_state_put(w, line))
+                return false;
+        }
     }
-    return commit_tmp(fp, tmp, path);
+    return true;
+}
+
+bool lbn_cache_save(const OnlineCache *c, const char *path) {
+    return arc_state_store(path, OWNER_CACHE, emit_cache, (void *)c);
 }
 
 /* ---------------------------------------------------------------- the client */
 static void save_outbox(LbnClient *c) {
-    if (c->outbox_path[0] != '\0' && !lbn_outbox_save(&c->outbox, c->outbox_path))
+    if (c->state_path[0] != '\0' && !lbn_outbox_save(&c->outbox, c->state_path))
         c->storage_error = true;
 }
 
 static void save_cache(LbnClient *c) {
-    if (c->cache_path[0] != '\0' && !lbn_cache_save(&c->cache, c->cache_path))
+    if (c->state_path[0] != '\0' && !lbn_cache_save(&c->cache, c->state_path))
         c->storage_error = true;
 }
 
 static void save_token(LbnClient *c) {
-    if (c->token_path[0] == '\0')
+    if (c->state_path[0] == '\0')
         return;
-    FILE *fp = fopen(c->token_path, "w");
-    if (!fp) {
-        c->storage_error = true;
-        return;
-    }
-    fprintf(fp, "%s\n", c->token);
-    if (fclose(fp) != 0)
+    /* a forgotten token (the server did not know it) removes the line instead of keeping an empty one */
+    bool ok = c->token[0] != '\0' ? arc_state_set(c->state_path, OWNER_TOKEN, c->token)
+                                  : arc_state_store(c->state_path, OWNER_TOKEN, NULL, NULL);
+    if (!ok)
         c->storage_error = true;
 }
 
 static void load_token(LbnClient *c) {
-    FILE *fp = c->token_path[0] != '\0' ? fopen(c->token_path, "r") : NULL;
-    if (!fp)
-        return;
     char line[LBN_TOKEN_MAX + 8];
-    if (fgets(line, sizeof(line), fp) != NULL) {
-        chomp(line);
-        if (lbn_valid_token(line))
-            arc_strlcpy(c->token, line, sizeof(c->token));
-    }
-    fclose(fp);
+    if (c->state_path[0] != '\0' && arc_state_get(c->state_path, OWNER_TOKEN, line, sizeof(line)) &&
+        lbn_valid_token(line))
+        arc_strlcpy(c->token, line, sizeof(c->token));
 }
 
 void lbn_init(LbnClient *c, const LbnTransport *transport) {
@@ -437,21 +431,21 @@ void lbn_init(LbnClient *c, const LbnTransport *transport) {
         c->transport = *transport;
 }
 
-static void copy_path(char *dst, size_t size, const char *src) {
-    arc_strlcpy(dst, src != NULL ? src : "", size);
+void lbn_set_state(LbnClient *c, const char *state_path) {
+    arc_strlcpy(c->state_path, state_path != NULL ? state_path : "", sizeof(c->state_path));
 }
 
-void lbn_set_paths(LbnClient *c, const char *outbox, const char *cache, const char *token) {
-    copy_path(c->outbox_path, sizeof(c->outbox_path), outbox);
-    copy_path(c->cache_path, sizeof(c->cache_path), cache);
-    copy_path(c->token_path, sizeof(c->token_path), token);
+void lbn_import_old_files(const char *state_path, const char *outbox, const char *cache, const char *token) {
+    arc_state_import(state_path, OWNER_OUTBOX, outbox);
+    arc_state_import(state_path, OWNER_CACHE, cache);
+    arc_state_import(state_path, OWNER_TOKEN, token);
 }
 
 void lbn_load(LbnClient *c) {
-    if (c->outbox_path[0] != '\0')
-        lbn_outbox_load(&c->outbox, c->outbox_path);
-    if (c->cache_path[0] != '\0')
-        lbn_cache_load(&c->cache, c->cache_path);
+    if (c->state_path[0] == '\0')
+        return;
+    lbn_outbox_load(&c->outbox, c->state_path);
+    lbn_cache_load(&c->cache, c->state_path);
     load_token(c);
 }
 

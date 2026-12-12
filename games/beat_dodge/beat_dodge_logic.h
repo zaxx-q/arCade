@@ -30,8 +30,9 @@
     0.30f /* standing in an object's lane this recently before it arrives = close call */
 #define BD_SLIDE_TAU                                                                                         \
     0.03f /* seconds the drawn player takes to cover 63% of the way to its lane (slide control) */
+#define BD_STATE_OWNER "beat_dodge" /* the lines of this game in the state file (arcade/state.h) */
 #define BD_CONTROLS_FILE                                                                                     \
-    "beat_dodge_controls.txt" /* lives in the game's data folder: "slide|1" or "slide|0" */
+    "beat_dodge_controls.txt" /* the first version kept its one line here; arc_state_import moves it in */
 
 /* Vocabulary: a BEAD is one note on the chart (one step that has a lane). A RIBBON is a run of linked beads
  * that is treated as one OBJECT (a lone note is a ribbon of one bead). Damage limits, spacing and scoring
@@ -181,10 +182,10 @@ void bd_menu_pick_chart(bd_Menu *m, const bd_SongList *list, int chart);
  */
 void bd_menu_set_kind(bd_Menu *m, const bd_SongList *list, bd_ChartKind kind);
 
-/* The one setting the game remembers between launches: slide control on or off, in a one-line text file
- * ("slide|1" or "slide|0") in the data folder. Load: true only for exactly "slide|1"; no file or a damaged
- * one is false (the standard controls), so a bad file can never take the keys away. Save: written to a
- * temporary file first, false when the folder cannot be written. */
+/* The one setting the game remembers between launches: slide control on or off, as one line of the state
+ * file at `path` (arcade/state.h): "beat_dodge|slide|1" or "beat_dodge|slide|0". Load: true only for exactly
+ * "slide|1"; no file, no line or a damaged one is false (the standard controls), so a bad file can never take
+ * the keys away. Save: replaces only this game's line (the others stay), false when it cannot be written. */
 bool bd_controls_load(const char *path);
 bool bd_controls_save(const char *path, bool slide);
 

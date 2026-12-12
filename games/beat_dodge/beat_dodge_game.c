@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "arcade/gfx.h"
+#include "arcade/state.h"
 #include "beat_dodge_logic.h"
 #include "beat_dodge_ui.h"
 
@@ -294,24 +295,28 @@ static void draw_select(const char *title, const bd_SongList *list, const bd_Men
 /* ------------------------------------------------------------------ remembered controls */
 /* <data_dir>/beat_dodge_controls.txt (the data folder may or may not end with a slash). Headless runs (smoke,
  * CI) never touch the disk. Returns false when there is nowhere to read or write. */
-static bool controls_path(const GameContext *ctx, char *out, size_t size) {
+/* The state file, and the file of the first version that is moved into it. No path in a headless run. */
+static bool controls_paths(const GameContext *ctx, char *state, size_t state_size, char *old,
+                           size_t old_size) {
     if (ctx->headless || ctx->data_dir == NULL)
         return false;
-    size_t n = strlen(ctx->data_dir);
-    bool slash = n == 0 || ctx->data_dir[n - 1] == '/' || ctx->data_dir[n - 1] == '\\';
-    snprintf(out, size, "%s%s%s", ctx->data_dir, slash ? "" : "/", BD_CONTROLS_FILE);
+    arc_state_path(ctx->data_dir, state, state_size);
+    arc_data_path(ctx->data_dir, BD_CONTROLS_FILE, old, old_size);
     return true;
 }
 
 bool bd_ui_slide_load(const GameContext *ctx) {
-    char path[600];
-    return controls_path(ctx, path, sizeof(path)) && bd_controls_load(path);
+    char state[600], old[600];
+    if (!controls_paths(ctx, state, sizeof(state), old, sizeof(old)))
+        return false;
+    arc_state_import(state, BD_STATE_OWNER, old); /* a no-op once it has been moved */
+    return bd_controls_load(state);
 }
 
 void bd_ui_slide_save(const GameContext *ctx, bool slide) {
-    char path[600];
-    if (controls_path(ctx, path, sizeof(path)) && !bd_controls_save(path, slide))
-        fprintf(stderr, "warning: could not write %s\n", path);
+    char state[600], old[600];
+    if (controls_paths(ctx, state, sizeof(state), old, sizeof(old)) && !bd_controls_save(state, slide))
+        fprintf(stderr, "warning: could not write %s\n", state);
 }
 
 /* ------------------------------------------------------------------ high-score table */
