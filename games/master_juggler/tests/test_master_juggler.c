@@ -624,6 +624,8 @@ static void test_progress_file_ignores_bad_lines(void) {
     /* a very long line and binary junk */
     FILE *fp = fopen(TMP_FILE, "wb");
     CHECK(fp != NULL);
+    if (fp == NULL)
+        return;
     fputs("master_juggler|", fp);
     for (int i = 0; i < 1000; i++)
         fputc('A', fp);
