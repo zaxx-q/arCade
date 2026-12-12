@@ -3,7 +3,7 @@
  *
  * Look: a quiet left rail (wordmark + one panel of compact rows) over a live scene (see backdrop.c): by
  * default the Synthwave City game flying itself, or, switched with the button at the top right, the sand toy
- * with the vault that opens the archive.
+ * with the tub: fill it and fireworks go off.
  *
  * In the city, a click on the background hides the whole menu and hands the camera to the player; Esc brings
  * the menu back. */
@@ -303,7 +303,7 @@ static void draw_switch(bool hot) {
 /* Layout rules, shared by drawing and mouse hit-testing so they can never disagree:
  *  - rows 0..listed_count-1 come from games/; once the archive is open, the deferred/ rows follow a divider;
  *  - at most MENU_VISIBLE rows show at once; `first` is the index of the top one;
- *  - the panel grows to fit its rows. It eases to its new height, so opening the archive unfolds the list. */
+ *  - the panel grows to fit its rows. It eases to its new height (only when the number of rows changes). */
 static float g_panel_h; /* animated panel height in px; 0 = use the target (first frame, previews) */
 
 static int window_rows(const AppState *app) {
@@ -375,8 +375,7 @@ static void draw_scrollbar(const AppState *app, int first, int panel_bottom) {
 static void draw_menu_view(const AppState *app, int first, float t) {
     gfx_backdrop(t);
     backdrop_draw(0.9f);
-    if (app->deferred_count > 0) /* the tub's lock only means something while games are parked behind it */
-        backdrop_vault_draw(app->archive_open, t);
+    backdrop_tub_draw(t);
     draw_title(NULL);
     draw_player(app);
     draw_switch(CheckCollisionPointRec(GetMousePosition(), switch_rect()));
@@ -397,11 +396,12 @@ static void draw_menu_view(const AppState *app, int first, float t) {
         if (app->game_count > MENU_VISIBLE)
             draw_scrollbar(app, first, panel_bottom);
 
-        if (arcade_touch_ui() && app->game_count > MENU_VISIBLE && app->archive_toast <= 0.0f)
+        if (arcade_touch_ui() && app->game_count > MENU_VISIBLE && app->tub_toast <= 0.0f)
             gfx_text("drag the list to scroll", LIST_X + 8, panel_bottom + 12, 15, ARC_COL_DIM);
-        if (app->archive_toast > 0.0f) { /* the reward for filling the vault: says what just happened */
-            float a = arc_minf(1.0f, app->archive_toast / 0.8f);
-            const char *msg = TextFormat("archive open: %d more games", app->deferred_count);
+        if (app->tub_toast > 0.0f) { /* the answer to filling the tub: says what just happened */
+            float a = arc_minf(1.0f, app->tub_toast / 0.8f);
+            const char *msg = TextFormat("tub full! filled %d time%s", arc_maxi(backdrop_tub_fills(), 1),
+                                         backdrop_tub_fills() > 1 ? "s" : "");
             Rectangle r = {(float)LIST_X, (float)panel_bottom + 14.0f, (float)gfx_text_width(msg, 16) + 32.0f,
                            34.0f};
             DrawRectangleRounded(r, round_for(r, 10.0f), 8, Fade(ARC_COL_PANEL, 0.92f * a));
@@ -505,13 +505,11 @@ Screen screen_menu(AppState *app) {
             }
         }
 
-        /* the vault was filled with the sand toy: unlock the archive and announce it */
-        if (!app->archive_open && backdrop_vault_is_open()) {
-            app_open_archive(app);
-            app->archive_toast = 4.0f;
-        }
-        if (app->archive_toast > 0.0f)
-            app->archive_toast -= ARC_DT;
+        /* the tub was filled with the sand toy: the fireworks are the backdrop's, the message is ours */
+        if (backdrop_tub_take_filled())
+            app->tub_toast = 4.0f;
+        if (app->tub_toast > 0.0f)
+            app->tub_toast -= ARC_DT;
         float target = panel_target_h(app, first);
         g_panel_h += (target - g_panel_h) * 0.16f; /* ease towards the target height */
         if (fabsf(target - g_panel_h) < 0.5f)
@@ -1364,6 +1362,7 @@ const char *screens_preview_name(int which) {
                                                      "hub_name_back",
                                                      "hub_menu",
                                                      "hub_menu_sandbox",
+                                                     "hub_tub_full",
                                                      "hub_parked",
                                                      "hub_parked_end",
                                                      "hub_result",
@@ -1403,6 +1402,7 @@ void screens_draw_preview(AppState *app, int which, float t) {
     }
     case PREVIEW_MENU:
     case PREVIEW_MENU_SANDBOX:
+    case PREVIEW_TUB_FULL:
     case PREVIEW_PARKED:
     case PREVIEW_PARKED_END:
         g_panel_h = 0.0f; /* draw at the final height: previews do not animate */

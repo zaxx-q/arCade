@@ -23,7 +23,7 @@ typedef struct AppState {
     const GameDef *deferred[64]; /* games parked in deferred/ (normally none), sorted the same way */
     int deferred_count;
     bool archive_open;        /* parked games are on the menu: --all, or there are none to wait for */
-    float archive_toast;      /* seconds left of the "archive opened" message */
+    float tub_toast;          /* seconds left of the "tub full" message */
     int selected;             /* menu selection */
     const GameDef *launch;    /* game to start in SCR_LAUNCH */
     const GameDef *last_game; /* shown by SCR_RESULT */
@@ -60,6 +60,7 @@ typedef enum ScreenPreview {
     PREVIEW_NAME_BACK,    /* a later start: the field holds the name of last time */
     PREVIEW_MENU,         /* every game is listed from the start (top of the list) */
     PREVIEW_MENU_SANDBOX, /* the same menu on the sand backdrop, with the tub */
+    PREVIEW_TUB_FULL,     /* the sand backdrop a moment after the tub was filled: fireworks and the message */
     PREVIEW_PARKED, /* the last games shown as parked in deferred/ (--all): the divider, top of the list */
     PREVIEW_PARKED_END, /* ... scrolled to the last game */
     PREVIEW_RESULT,
@@ -82,7 +83,7 @@ void screens_draw_preview(AppState *app, int which, float t);
 /* backdrop.c: the live scene drawn behind the hub screens. Two scenes share the slot:
  *   BACKDROP_CITY    the whole Synthwave City game (a guest session, see games/synthwave_city): a drone
  * tour flies it behind the menu, and the player can take the camera and play it. The default.
- *   BACKDROP_SANDBOX the falling-sand toy, with the vault that opens the archive.
+ *   BACKDROP_SANDBOX the falling-sand toy, with the tub: fill it and fireworks go off.
  * Only the scene that is shown runs; the other one waits where it was. */
 typedef enum BackdropMode { BACKDROP_CITY, BACKDROP_SANDBOX } BackdropMode;
 
@@ -104,13 +105,15 @@ bool backdrop_city_touring(void);    /* the drone has the camera (smoke test) */
 bool backdrop_city_grabbed(void);    /* the mouse is grabbed (pointer lock) */
 void backdrop_city_mouse_free(void); /* free a grabbed mouse */
 
-/* Sand only: the vault. These work on the sand scene whichever scene is shown. */
-bool backdrop_vault_is_open(void);         /* the vault was filled (latched) */
-float backdrop_vault_progress(void);       /* 0..1, how close the vault is to opening */
-void backdrop_vault_open_now(void);        /* open it without filling it (--all) */
-void backdrop_vault_mouth(int *x, int *y); /* screen position just above the vault's open top (smoke test) */
-/* Draws the vault's lock + caption on top of the sand (menu only). `archive_open` picks the icon state. */
-void backdrop_vault_draw(bool archive_open, float t);
+/* Sand only: the tub (core/vault). These work on the sand scene whichever scene is shown. */
+bool backdrop_tub_open(void);            /* it was filled and is draining now; it closes again by itself */
+float backdrop_tub_progress(void);       /* 0..1, how close the tub is to being full */
+int backdrop_tub_fills(void);            /* how many times it was filled in this run of the hub */
+bool backdrop_tub_take_filled(void);     /* true once per fill: the menu answers with its message */
+int backdrop_tub_sparks(void);           /* fireworks sparks alive (smoke test) */
+void backdrop_tub_mouth(int *x, int *y); /* screen position just above the tub's open top (smoke test) */
+/* Draws the tub's outline, gauge and caption on top of the sand (menu only). */
+void backdrop_tub_draw(float t);
 
 /* smoke.c */
 int smoke_run(const CliOptions *opt, const char *data_dir, const char *assets_dir);

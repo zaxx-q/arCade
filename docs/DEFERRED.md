@@ -57,18 +57,20 @@ Karena `app/backdrop.c` bergantung pada game ini, **foldernya harus ada** (boleh
 | `arCade --list` | game di menu (isi `games/`) |
 | `arCade --list --all` | sama, ditambah game yang diparkir di `deferred/` (diberi tag `[deferred]`; saat tidak ada, hasilnya sama dengan `--list`) |
 | `arCade --all` | menjalankan hub dengan game yang diparkir sudah ada di menu (untuk pengembangan dan demo) |
-| `arCade --smoke all` | smoke test semua game (termasuk yang diparkir), preview layar hub (kota, sandbox, dan keadaan terbang), cek bak sandbox, dan cek serah-terima kamera kota (`hub_city`) |
+| `arCade --smoke all` | smoke test semua game (termasuk yang diparkir), preview layar hub (kota, sandbox, dan keadaan terbang), cek bak sandbox (`hub_tub`), dan cek serah-terima kamera kota (`hub_city`) |
 
 Preview `hub_parked` dan `hub_parked_end` menggambar daftar dengan pembatas "archive" memakai empat game terakhir sebagai pengganti, supaya tampilan itu tetap teruji walaupun tidak ada game yang benar-benar diparkir.
 
 ## Bak batu di latar belakang sandbox
 
-Bak batu di sisi kanan sandbox (`core/include/arcade/vault.h`, `core/src/vault.c`; kode murni tanpa raylib, diuji di `tests/test_vault.c`) dulu membuka arsip game. Sekarang semua game sudah ada di menu, jadi bak ini tidak lagi menyangkut arsip.
+Bak batu di sisi kanan sandbox (`core/include/arcade/vault.h`, `core/src/vault.c`; kode murni tanpa raylib, diuji di `tests/test_vault.c`) dulu membuka arsip game. Sekarang semua game sudah ada di menu, jadi bak ini tidak lagi membuka apa pun di daftar. Mengisinya penuh sekarang menyalakan kembang api, dan bak itu bisa diisi lagi.
 
 - `vault_build()` menggambar bak di grid sandbox: dinding kiri dan kanan, lantai, dan bagian dalam yang dikosongkan.
 - `vault_progress()` menghitung sel pasir dan air di dalam bak dibagi kapasitas yang dibutuhkan (`VAULT_OPEN_SHARE`, 90%), dibatasi 0..1.
-- `vault_update()` dipanggil tiap frame. Saat progres mencapai 1, ia memanggil `vault_open_now()` (membuang dua sel lantai di tengah) dan mengembalikan `true` hanya pada tick itu.
-- `app/smoke.c` (`run_vault_check`) memastikan bak tidak terisi sendiri dalam 6000 frame dan terisi kalau dituangi pasir.
+- `vault_update()` dipanggil tiap frame. Saat progres mencapai 1, ia memanggil `vault_open_now()` (membuang dua sel lantai di tengah), menambah `fills`, dan mengembalikan `true` hanya pada tick itu. Selama bak terbuka, pasir yang dituang tidak dihitung lagi.
+- Setelah `VAULT_REARM_TICKS` (420 tick, sekitar 7 detik) bak terbuka itu ditutup lagi oleh `vault_close()`: seluruh bagian dalam disapu kosong dan dua sel lantai dipasang kembali sebagai batu. Setelah itu bak bisa diisi dari awal, dan `fills` menghitung berapa kali bak sudah penuh.
+- `app/backdrop.c` menjawab tick "penuh" itu dengan kembang api (`core/fx`, satu ledakan tiap 15 tick selama 150 tick) di atas bak. Di bawah bak ada pengukur isi dan teks kecil: "fill the tub", "full!", lalu "filled N time(s)". Saat bak penuh, menu menampilkan pesan "tub full! filled N time(s)" selama 4 detik (`AppState.tub_toast`). Kembang api dan pengukur hanya berjalan di latar belakang sandbox yang sedang tampil.
+- `app/smoke.c` (`run_tub_check`, keluarannya diawali `hub_tub`) memastikan bak tidak terisi sendiri dalam 6000 frame, terisi kalau dituangi pasir, pesannya datang tepat satu kali, kembang apinya hidup, bak menutup lagi setelah 700 frame tanpa tangan, dan bisa terisi untuk kedua kalinya. Preview `hub_tub_full` menyimpan tampilannya sesaat setelah bak penuh.
 
 ## Cakupan CI dan test
 

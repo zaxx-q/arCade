@@ -230,7 +230,7 @@ Setiap game dipisah menjadi library logic dan front-end raylib. Logic berjalan d
 
 ## Hightlights
 
-- Background hub menjalankan Synthwave City secara langsung: drone terbang sendiri di belakang menu, dan klik di background untuk memainkannya. Simulasi falling-sand dengan bak batu ada di background sandbox, lewat tombol kecil di menu atau tombol `B`.
+- Background hub menjalankan Synthwave City secara langsung: drone terbang sendiri di belakang menu, dan klik di background untuk memainkannya. Simulasi falling-sand dengan bak batu (isi sampai penuh, lalu kembang api menyala) ada di background sandbox, lewat tombol kecil di menu atau tombol `B`.
 - Skor disimpan di file teks biasa (`scores.txt`) lewat insertion sort, dan pencarian memakai binary search. Game dengan beberapa mode atau level (Beat Dodge & Catch) punya papan skor terpisah per mode, lagu, dan kesulitan. Setiap papan menampilkan skor terbaik tiap pemain (bukan semua percobaan), daftarnya bisa digulir, dan baris pemain yang sedang bermain ditandai.
 - Leaderboard online (opsional): tab Online menampilkan skor semua pemain dari server. Apa saja yang dikirim dan cara mematikannya dijelaskan di bagian [Leaderboard online](#leaderboard-online).
 - Efek suara hub dan klik ritme dibuat langsung lewat kode (audio tone). Hanya Gritty Golf yang membawa 6 file WAV sendiri.
@@ -287,7 +287,7 @@ Detail setup per platform (paket MSYS2 di Windows, library dev di Linux) ada di 
 
 Ukuran window bebas: window bisa ditarik ke ukuran apa saja (minimal 640 x 360), dipaksa layar penuh oleh window manager, atau dipindah ke layar penuh dengan `F11`. Layar 1280 x 720 diskalakan seragam sebesar mungkin lalu ditaruh di tengah, jadi teks tetap tajam dan tidak ada yang melar; latar belakang, grid, bar HUD, dan Synthwave City memenuhi seluruh window, juga saat rasio window bukan 16:9. Mouse tetap tepat di semua ukuran.
 
-Latar belakang bawaan adalah Synthwave City, dengan drone yang terbang sendiri di belakang menu. Tombol kecil "switch to sandbox" (atau `B`) menukarnya ke latar belakang sandbox, tempat klik kiri menggambar pasir dan klik kanan menggambar air. Di sisi kanan sandbox ada bak batu yang bisa diisi dengan pasir atau air (lihat [docs/DEFERRED.md](docs/DEFERRED.md)).
+Latar belakang bawaan adalah Synthwave City, dengan drone yang terbang sendiri di belakang menu. Tombol kecil "switch to sandbox" (atau `B`) menukarnya ke latar belakang sandbox, tempat klik kiri menggambar pasir dan klik kanan menggambar air. Di sisi kanan sandbox ada bak batu yang bisa diisi dengan pasir atau air. Kalau penuh, kembang api menyala di atasnya dan menu menampilkan pesan "tub full!"; beberapa detik kemudian bak dikosongkan dan ditutup lagi, jadi bisa diisi berulang kali (lihat [docs/DEFERRED.md](docs/DEFERRED.md)).
 
 Flag command line:
 

@@ -167,7 +167,7 @@ Jalankan pengecekan ini untuk memverifikasi setiap layer proyek di lokal:
 | Perhitungan versi            | `bash tools/tests/test_next_version.sh`                              | `21 passed, 0 failed`                          |
 | Tool scaffolding game        | `bash tools/tests/test_new_game.sh`                                  | `new_game test: OK`                            |
 | Registry game di hub         | `build/dev/bin/arCade --list` dan `--list --all`                     | 18 game di menu; `--all` sama (tidak ada yang diparkir) |
-| Smoke run headless           | `build/headless/bin/arCade --smoke all --frames 300 --out smoke-out` | 18 baris game berakhir `-> OK`, preview hub dan `hub_vault` OK, PNG ter-ekspor |
+| Smoke run headless           | `build/headless/bin/arCade --smoke all --frames 300 --out smoke-out` | 18 baris game berakhir `-> OK`, preview hub dan `hub_tub` OK, PNG ter-ekspor |
 
 ### Jalur Continuous Integration (CI)
 
