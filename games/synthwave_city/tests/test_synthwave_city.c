@@ -140,6 +140,8 @@ static void test_flying_into_a_wall_slides_and_never_enters(void) {
             wall = b;
     }
     CHECK(wall != NULL);
+    if (wall == NULL)
+        return;
     /* facing -z, straight at the wall */
     swc_place_camera(&s, (double)wall->cx, 20.0, (double)wall->cz + (double)wall->sz * 0.5 + 6.0, 0.0, 0.0);
     ArcadeInput in = idle();

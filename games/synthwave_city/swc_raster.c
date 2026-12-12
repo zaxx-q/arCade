@@ -1048,7 +1048,9 @@ void swc_cv_clip(SwcCanvas *cv, SwcFillRule rule) {
 /* A convex polygon in user space, clipped to the band when one is set, moved to device space and added. */
 static void add_user_poly(SwcCanvas *cv, EdgeList *l, const Pt *in, int n) {
     const State *st = cur(cv);
-    Pt a[72], b[72];
+    Pt a[72] = {{0}}, b[72] = {{0}};
+    if (in == NULL || n < 3)
+        return;
     int na = n > 64 ? 64 : n;
     memcpy(a, in, (size_t)na * sizeof(Pt));
     if (st->box_on) {
@@ -1077,7 +1079,8 @@ static void add_user_poly(SwcCanvas *cv, EdgeList *l, const Pt *in, int n) {
                     nb++;
                 }
             }
-            memcpy(a, b, (size_t)nb * sizeof(Pt));
+            if (nb > 0)
+                memcpy(a, b, (size_t)nb * sizeof(Pt));
             na = nb;
             if (na < 3)
                 return;
@@ -1094,7 +1097,7 @@ static void add_disc(SwcCanvas *cv, EdgeList *l, Pt c, double hw) {
         step = 2.0 * acos(1.0 - 0.03 / (hw * scale));
     int n = (int)ceil(2 * PI / step);
     n = n < 8 ? 8 : (n > 64 ? 64 : n);
-    Pt p[64];
+    Pt p[64] = {{0}};
     for (int i = 0; i < n; i++) {
         double a = 2 * PI * (double)i / (double)n;
         p[i].x = c.x + hw * cos(a);

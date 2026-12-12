@@ -250,6 +250,12 @@ static void test_the_texture_rows_are_flipped_and_done_in_any_chunks(void) {
     size_t n = (size_t)w * (size_t)h * 4u;
     uint16_t *whole = malloc(n * sizeof(uint16_t)), *chunked = malloc(n * sizeof(uint16_t));
     CHECK(whole != NULL && chunked != NULL);
+    if (whole == NULL || chunked == NULL) {
+        free(whole);
+        free(chunked);
+        swc_cv_destroy(cv);
+        return;
+    }
     uint16_t lut[256];
     swc_atlas_srgb_lut(lut);
     swc_atlas_half_rows(cv, lut, 0, h, whole);
