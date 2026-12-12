@@ -11,12 +11,14 @@ compile_commands.json
 CMakeUserPresets.json
 # runtime data written next to the executable
 scores.txt
+state.txt
 online.cfg
 outbox.txt
 online_cache.txt
 identity.txt
 gritty_save_*.dat
 gritty_save_*.bad
+gritty_save_*.sent
 master_juggler_progress.txt
 # keep VS Code shared config, ignore the rest
 .vscode/*

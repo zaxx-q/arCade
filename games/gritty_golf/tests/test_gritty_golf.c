@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "arcade/assets.h"
+#include "arcade/state.h"
 #include "arcade_test.h"
 #include "audio_stub.h"
 #include "gg/bmfont.h"
@@ -155,7 +156,7 @@ static void test_init_is_sane(void) {
     CHECK_EQ_INT(gritty_golf_score(&s), 0);
     CHECK_EQ_INT(s.game.level_idx, 0);
     CHECK_EQ_INT(s.game.screen, SCREEN_PLAY); /* no splash by default: the hub is the title screen */
-    CHECK_EQ_INT(s.save_path[0], 0);          /* in memory only */
+    CHECK_EQ_INT(s.state_path[0], 0);         /* in memory only */
     gritty_golf_show_splash(&s);
     CHECK_EQ_INT(s.game.screen, SCREEN_SPLASH);
     gritty_golf_shutdown(&s);
@@ -400,6 +401,9 @@ static void test_full_campaign_ends_with_the_action_button(void) {
 }
 
 /* ---- profiles -------------------------------------------------------------------------------------- */
+#define STATE "./state.txt" /* the data dir of these tests is "." (the folder the test runs in) */
+#define OWNER "gritty_golf"
+
 static bool file_exists(const char *path) {
     FILE *f = fopen(path, "rb");
     if (f == NULL)
@@ -408,49 +412,399 @@ static bool file_exists(const char *path) {
     return true;
 }
 
-static void test_profile_roundtrip(void) {
-    const char *file = "./gritty_save_gg_adapter_test.dat";
-    remove(file);
+static void clean_up(void) {
+    remove(STATE);
+    remove(STATE ".tmp");
+    remove("./gritty_save_gg_adapter_test.dat");
     remove("./gritty_save_gg_adapter_test.dat.bad");
+    remove("./gritty_save_gg_adapter_test.dat.sent");
+}
+
+/* How many lines of the game the state file has. */
+static int profile_lines(void) {
+    return arc_state_scan(STATE, OWNER, NULL, NULL);
+}
+
+/* What the player earns by playing: level 0 by the recorded winning run. */
+static void earn_level_zero(gritty_golf_State *s) {
+    CHECK(replay_level(s, 0));
+}
+
+/* A profile in one step, without playing: something is cleared and the next step saves it (white box: the
+ * test writes into the engine's save data, the adapter notices the difference like after a real clear). */
+static void earn_directly(gritty_golf_State *s, int level) {
+    Save_RecordClear(&s->game.save, level, 3, 10.0f);
+    step_idle(s, 1);
+}
+
+/* The text of a profile line as the adapter writes it, made by hand (two hex digits per byte). */
+static void make_line(char *out, size_t size, const char *key, int sent, SaveData save, bool good_checksum) {
+    static const char digit[] = "0123456789abcdef";
+    if (good_checksum)
+        save.checksum = Save_Checksum(&save);
+    const unsigned char *b = (const unsigned char *)&save;
+    size_t n = (size_t)snprintf(out, size, "%s|%d|", key, sent);
+    for (size_t i = 0; i < sizeof(save) && n + 3 < size; i++) {
+        out[n++] = digit[b[i] >> 4];
+        out[n++] = digit[b[i] & 15];
+    }
+    out[n] = '\0';
+}
+
+static void test_profile_roundtrip(void) {
+    clean_up();
 
     gritty_golf_State s;
     gritty_golf_init(&s, 1);
     CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_NOT_FOUND);
-    CHECK_STR_EQ(s.save_path, file);
+    CHECK_STR_EQ(s.state_path, STATE);
+    CHECK_STR_EQ(s.profile_key, "gg_adapter_test");
     CHECK_STR_EQ(s.game.save.name, "GG Adapter Test");
     CHECK_EQ_INT(s.game.level_idx, 0);
-    CHECK(replay_level(&s, 0));
+    CHECK_EQ_INT(profile_lines(), -1); /* a new player makes no file by only looking */
+    earn_level_zero(&s);
     int score = gritty_golf_score(&s);
     CHECK(score > 0);
-    CHECK(file_exists(file)); /* the engine autosaves the moment a level is cleared */
+    CHECK_EQ_INT(profile_lines(), 1); /* saved the moment the level was cleared */
     gritty_golf_shutdown(&s);
+    CHECK(!file_exists("./gritty_save_gg_adapter_test.dat")); /* no file of its own any more */
 
     gritty_golf_State again;
     gritty_golf_init(&again, 2);
     CHECK_EQ_INT(gritty_golf_open_profile(&again, "gg adapter test", "./"),
                  SAVE_OK); /* case and trailing slash */
-    CHECK_STR_EQ(again.save_path, file);
+    CHECK_STR_EQ(again.state_path, STATE);
     CHECK_EQ_INT(gritty_golf_score(&again), score);
     CHECK_EQ_INT(again.game.level_idx, 1); /* continues at the first level not yet cleared */
     gritty_golf_shutdown(&again);
+    CHECK_EQ_INT(profile_lines(), 1); /* still one line: the same player */
+    clean_up();
+}
 
-    /* a damaged file is kept as *.bad and the player starts fresh instead of crashing */
-    FILE *f = fopen(file, "wb");
+static void test_profiles_share_the_file_with_everyone_else(void) {
+    clean_up();
+    CHECK(arc_state_set(STATE, "online", "enabled|1"));
+    CHECK(arc_state_set(STATE, "beat_dodge", "slide|1"));
+    CHECK(arc_state_set(STATE, OWNER, "future|a line of a newer build, not understood here"));
+
+    gritty_golf_State a, b;
+    gritty_golf_init(&a, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&a, "Andi Putra", "."), SAVE_NOT_FOUND);
+    earn_directly(&a, 0);
+    gritty_golf_shutdown(&a);
+    gritty_golf_init(&b, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&b, "Budi", "."), SAVE_NOT_FOUND);
+    earn_directly(&b, 0);
+    earn_directly(&b, 1);
+    gritty_golf_shutdown(&b);
+    CHECK_EQ_INT(profile_lines(), 3); /* the line of the newer build, Andi and Budi */
+
+    /* each player has a profile of their own; spelling and punctuation do not make another one */
+    gritty_golf_State again;
+    gritty_golf_init(&again, 3);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "ANDI-PUTRA", "."), SAVE_OK);
+    CHECK_EQ_INT(Save_CountCleared(&again.game.save), 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "budi", "."), SAVE_OK);
+    CHECK_EQ_INT(Save_CountCleared(&again.game.save), 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "Citra", "."), SAVE_NOT_FOUND);
+    CHECK_EQ_INT(Save_CountCleared(&again.game.save), 0);
+    earn_directly(&again, 4);
+    gritty_golf_shutdown(&again);
+    CHECK_EQ_INT(profile_lines(), 4);
+
+    /* whoever else keeps something there is untouched, and the unknown line of the game too */
+    char text[ARC_STATE_LINE_MAX + 1];
+    CHECK(arc_state_get(STATE, "online", text, sizeof(text)));
+    CHECK_STR_EQ(text, "enabled|1");
+    CHECK(arc_state_get(STATE, "beat_dodge", text, sizeof(text)));
+    CHECK_STR_EQ(text, "slide|1");
+    CHECK(arc_state_get(STATE, OWNER, text, sizeof(text))); /* the first line stayed first */
+    CHECK_STR_EQ(text, "future|a line of a newer build, not understood here");
+    clean_up();
+}
+
+/* A level that is already cleared is saved again when its record gets better: fewer strokes, or the same
+ * strokes in less time. A worse run changes nothing. */
+static void test_a_better_record_is_saved(void) {
+    clean_up();
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_NOT_FOUND);
+    Save_RecordClear(&s.game.save, 0, 4, 10.0f);
+    step_idle(&s, 1);
+
+    Save_RecordClear(&s.game.save, 0, 3, 10.0f); /* fewer strokes, the very same time */
+    step_idle(&s, 1);
+    gritty_golf_State a;
+    gritty_golf_init(&a, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&a, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(a.game.save.best_strokes[0], 3);
+    CHECK_NEAR(a.game.save.best_time[0], 10.0f, 0.001f);
+    gritty_golf_shutdown(&a);
+
+    Save_RecordClear(&s.game.save, 0, 3, 8.5f); /* the same strokes, faster */
+    step_idle(&s, 1);
+    gritty_golf_State b;
+    gritty_golf_init(&b, 3);
+    CHECK_EQ_INT(gritty_golf_open_profile(&b, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(b.game.save.best_strokes[0], 3);
+    CHECK_NEAR(b.game.save.best_time[0], 8.5f, 0.001f);
+    gritty_golf_shutdown(&b);
+    gritty_golf_shutdown(&s);
+    clean_up();
+}
+
+static void test_the_time_played_is_saved_when_the_game_closes(void) {
+    clean_up();
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_NOT_FOUND);
+    step_idle(&s, 150); /* a little over two seconds of play, nothing cleared */
+    CHECK(s.game.save.play_seconds > 0);
+    CHECK_EQ_INT(profile_lines(), -1); /* the seconds alone are not worth a write every second */
+    gritty_golf_shutdown(&s);
+    CHECK_EQ_INT(profile_lines(), 1); /* ... but they are not lost either */
+
+    gritty_golf_State again;
+    gritty_golf_init(&again, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "GG Adapter Test", "."), SAVE_OK);
+    CHECK(again.game.save.play_seconds > 0);
+    gritty_golf_shutdown(&again);
+    clean_up();
+}
+
+static void test_only_the_oldest_player_is_forgotten_when_the_file_is_full(void) {
+    clean_up();
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    char name[16];
+    for (int i = 0; i < 64; i++) {
+        snprintf(name, sizeof(name), "player %d", i);
+        gritty_golf_open_profile(&s, name, ".");
+        earn_directly(&s, 0);
+    }
+    CHECK_EQ_INT(profile_lines(), 64);
+
+    /* a known player changing does not push anybody out */
+    gritty_golf_open_profile(&s, "player 30", ".");
+    earn_directly(&s, 1);
+    CHECK_EQ_INT(profile_lines(), 64);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "player 0", "."), SAVE_OK);
+
+    /* a 65th player does: the first one in the file goes, everybody else stays */
+    gritty_golf_open_profile(&s, "newcomer", ".");
+    earn_directly(&s, 0);
+    CHECK_EQ_INT(profile_lines(), 64);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "player 0", "."), SAVE_NOT_FOUND);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "player 1", "."), SAVE_OK);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "player 30", "."), SAVE_OK);
+    CHECK_EQ_INT(Save_CountCleared(&s.game.save), 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "newcomer", "."), SAVE_OK);
+    gritty_golf_shutdown(&s);
+    clean_up();
+}
+
+/* A line that was edited, cut or made by something else is never used: the player starts fresh and the
+ * next save of that player replaces the line. */
+static void test_a_damaged_line_is_never_used(void) {
+    clean_up();
+    SaveData good;
+    Save_Init(&good, "GG Adapter Test");
+    Save_RecordClear(&good, 0, 2, 5.0f);
+    Save_RecordClear(&good, 1, 3, 9.0f);
+    char line[ARC_STATE_LINE_MAX + 1];
+
+    make_line(line, sizeof(line), "gg_adapter_test", 0, good, true);
+    CHECK(arc_state_set(STATE, OWNER, line));
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK); /* the control: it is fine */
+    CHECK_EQ_INT(Save_CountCleared(&s.game.save), 2);
+
+    char bad[2 * ARC_STATE_LINE_MAX]; /* room for the longest damaged variant */
+    size_t hex_at = strlen("gg_adapter_test|0|");
+    size_t len = strlen(line);
+    for (int kind = 0; kind < 8; kind++) {
+        strcpy(bad, line);
+        switch (kind) {
+        case 0: /* one digit changed: the checksum notices */
+            bad[hex_at + 40] = bad[hex_at + 40] == '0' ? '1' : '0';
+            break;
+        case 1: /* cut short */
+            bad[len - 2] = '\0';
+            break;
+        case 2: /* one digit too many */
+            bad[len] = '0';
+            bad[len + 1] = '\0';
+            break;
+        case 3: /* not hex */
+            bad[hex_at + 10] = 'z';
+            break;
+        case 4: /* the number of what was sent is missing */
+            memmove(bad + strlen("gg_adapter_test|"), bad + hex_at, len - hex_at + 1);
+            break;
+        case 5: /* ... or not a number */
+            memcpy(bad + strlen("gg_adapter_test|"), "x", 1);
+            break;
+        case 6: /* ... or far too long */
+            snprintf(bad, sizeof(bad), "gg_adapter_test|12345678901|%s", line + hex_at);
+            break;
+        default: { /* made by a newer build: the checksum is right but the version is not known */
+            SaveData newer = good;
+            newer.version = (uint16_t)(SAVE_VERSION + 1);
+            make_line(bad, sizeof(bad), "gg_adapter_test", 0, newer, true);
+            break;
+        }
+        }
+        CHECK(arc_state_set(STATE, OWNER, bad));
+        CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_CORRUPT);
+        CHECK_EQ_INT(Save_CountCleared(&s.game.save), 0);
+        CHECK_EQ_INT(s.sent_score, 0);
+    }
+
+    /* the first save of that player replaces the damaged line (and nothing else is lost) */
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_CORRUPT);
+    earn_directly(&s, 0);
+    CHECK_EQ_INT(profile_lines(), 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(Save_CountCleared(&s.game.save), 1);
+    gritty_golf_shutdown(&s);
+    clean_up();
+}
+
+/* A line with a right checksum but impossible numbers is clamped as Save_Load clamps a file. */
+static void test_values_of_a_line_are_clamped(void) {
+    clean_up();
+    SaveData odd;
+    Save_Init(&odd, "GG Adapter Test");
+    odd.cleared_mask = 0xFFFFFFFFu; /* more levels than there are */
+    odd.best_strokes[0] = -7;
+    odd.best_strokes[1] = 3;
+    odd.best_time[0] = -1.0f;
+    odd.best_time[1] = (float)NAN;
+    odd.name[PLAYER_NAME_MAX - 1] = 'x'; /* no terminator */
+    char line[ARC_STATE_LINE_MAX + 1];
+    make_line(line, sizeof(line), "gg_adapter_test", 0, odd, true);
+    CHECK(arc_state_set(STATE, OWNER, line));
+
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(Save_CountCleared(&s.game.save), LEVEL_COUNT);
+    CHECK(s.game.save.cleared_mask < (1u << LEVEL_COUNT));
+    CHECK_EQ_INT(s.game.save.best_strokes[0], 0);
+    CHECK(s.game.save.best_time[0] == 0.0f && s.game.save.best_time[1] == 0.0f);
+    CHECK(gritty_golf_score(&s) >= 0);
+    gritty_golf_shutdown(&s);
+    clean_up();
+}
+
+/* ---- the files of the layout before the state file ----------------------------------------------------- */
+static void write_text(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
     CHECK(f != NULL);
-    if (f == NULL)
-        return;
-    fputs("this is not a save file", f);
-    fclose(f);
+    if (f != NULL) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static void test_old_files_move_into_the_state_file_once(void) {
+    clean_up();
+    const char *dat = "./gritty_save_gg_adapter_test.dat";
+    const char *sent = "./gritty_save_gg_adapter_test.dat.sent";
+    SaveData old;
+    Save_Init(&old, "GG Adapter Test");
+    Save_RecordClear(&old, 0, 2, 5.0f);
+    Save_RecordClear(&old, 3, 4, 12.5f);
+    old.play_seconds = 321;
+    CHECK(Save_Write(&old, dat)); /* a real file of the old layout, written by the engine itself */
+    write_text(sent, "1234\n");
+    CHECK(arc_state_set(STATE, "online", "enabled|0")); /* another owner's line must not be touched */
+
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(gritty_golf_score(&s), Save_Score(&old));
+    CHECK_EQ_INT(s.game.save.play_seconds, 321);
+    CHECK_EQ_INT(s.sent_score, 1234);
+    CHECK_EQ_INT(s.game.level_idx, 1); /* the first level not cleared */
+    CHECK(!file_exists(dat));          /* the new line read back the same: the old files are gone */
+    CHECK(!file_exists(sent));
+    CHECK_EQ_INT(profile_lines(), 1);
+    char text[ARC_STATE_LINE_MAX + 1];
+    CHECK(arc_state_get(STATE, "online", text, sizeof(text)));
+    CHECK_STR_EQ(text, "enabled|0");
+    gritty_golf_shutdown(&s);
+
+    /* the second time the state file is the one that counts: an old file that turns up is left alone */
+    SaveData other;
+    Save_Init(&other, "GG Adapter Test");
+    CHECK(Save_Write(&other, dat));
+    gritty_golf_State again;
+    gritty_golf_init(&again, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(gritty_golf_score(&again), Save_Score(&old));
+    CHECK(file_exists(dat));
+    gritty_golf_shutdown(&again);
+    clean_up();
+}
+
+static void test_old_files_that_are_odd(void) {
+    clean_up();
+    const char *dat = "./gritty_save_gg_adapter_test.dat";
+    const char *sent = "./gritty_save_gg_adapter_test.dat.sent";
+    SaveData old;
+    Save_Init(&old, "GG Adapter Test");
+    Save_RecordClear(&old, 0, 2, 5.0f);
+
+    /* a note that is not a number, or is negative, is "nothing sent" */
+    const char *notes[] = {"garbage", "-300\n", ""};
+    for (int i = 0; i < 3; i++) {
+        CHECK(Save_Write(&old, dat));
+        write_text(sent, notes[i]);
+        gritty_golf_State s;
+        gritty_golf_init(&s, 1);
+        CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
+        CHECK_EQ_INT(s.sent_score, 0);
+        CHECK(gritty_golf_score_to_send(&s) > 0);
+        CHECK(!file_exists(dat) && !file_exists(sent));
+        gritty_golf_shutdown(&s);
+        remove(STATE);
+    }
+
+    /* progress without a note: it is recorded on the way out */
+    CHECK(Save_Write(&old, dat));
+    gritty_golf_State s;
+    gritty_golf_init(&s, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(s.sent_score, 0);
+    gritty_golf_shutdown(&s);
+    remove(STATE);
+
+    /* a damaged save is kept as *.bad, like it always was, and the player starts fresh */
+    write_text(dat, "this is not a save file");
     gritty_golf_State broken;
     gritty_golf_init(&broken, 3);
     CHECK_EQ_INT(gritty_golf_open_profile(&broken, "GG Adapter Test", "."), SAVE_CORRUPT);
     CHECK_EQ_INT(gritty_golf_score(&broken), 0);
     CHECK_EQ_INT(broken.game.level_idx, 0);
     CHECK(file_exists("./gritty_save_gg_adapter_test.dat.bad"));
+    CHECK(!file_exists(dat));
     gritty_golf_shutdown(&broken);
-
-    remove(file);
+    remove(STATE);
     remove("./gritty_save_gg_adapter_test.dat.bad");
+
+    /* only the note is left (the save was deleted): what was handed over is not forgotten */
+    write_text(sent, "777\n");
+    gritty_golf_State only;
+    gritty_golf_init(&only, 4);
+    CHECK_EQ_INT(gritty_golf_open_profile(&only, "GG Adapter Test", "."), SAVE_NOT_FOUND);
+    CHECK_EQ_INT(only.sent_score, 777);
+    CHECK_EQ_INT(gritty_golf_score(&only), 0);
+    CHECK(!file_exists(sent));
+    gritty_golf_shutdown(&only);
+    clean_up();
 }
 
 /* ---- the score that goes to the hub ------------------------------------------------------------------ */
@@ -491,107 +845,105 @@ static void test_the_score_to_send_is_what_is_new(void) {
 }
 
 static void test_what_was_handed_over_is_remembered_with_the_profile(void) {
-    const char *file = "./gritty_save_gg_adapter_sent.dat";
-    const char *sent = "./gritty_save_gg_adapter_sent.dat.sent";
-    remove(file);
-    remove(sent);
+    clean_up();
 
     gritty_golf_State s;
     gritty_golf_init(&s, 1);
-    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Sent", "."), SAVE_NOT_FOUND);
-    CHECK_STR_EQ(s.sent_path, sent);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_NOT_FOUND);
     CHECK_EQ_INT(s.sent_score, 0);
-    CHECK(replay_level(&s, 0));
+    earn_level_zero(&s);
     int score = gritty_golf_score(&s);
     CHECK_EQ_INT(gritty_golf_score_to_send(&s), score);
-    CHECK(!file_exists(sent)); /* nothing is remembered until the hub has taken the score */
-    gritty_golf_mark_sent(&s);
-    CHECK(file_exists(sent));
-    gritty_golf_shutdown(&s);
+    gritty_golf_shutdown(&s); /* the player left, but the hub never got to record it (the app was killed) */
 
-    /* the next visit (or the next launch of the app): that score is known to be recorded */
+    /* the next visit: nothing was remembered as handed over, so the score is still to be sent */
     gritty_golf_State again;
     gritty_golf_init(&again, 2);
-    CHECK_EQ_INT(gritty_golf_open_profile(&again, "GG Adapter Sent", "."), SAVE_OK);
-    CHECK_EQ_INT(again.sent_score, score);
-    CHECK_EQ_INT(gritty_golf_score_to_send(&again), 0);
-    CHECK(replay_level(&again, 1));
-    CHECK(gritty_golf_score_to_send(&again) > score); /* progress made since is not */
-    gritty_golf_shutdown(&again);                     /* the app was killed before the hub recorded it: ... */
+    CHECK_EQ_INT(gritty_golf_open_profile(&again, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(again.sent_score, 0);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&again), score);
+    gritty_golf_mark_sent(&again);
+    CHECK_EQ_INT(profile_lines(), 1); /* the note is part of the player's line, not a line of its own */
+    gritty_golf_shutdown(&again);
+
+    /* the visit after that (or the next launch of the app): that score is known to be recorded */
+    gritty_golf_State third;
+    gritty_golf_init(&third, 3);
+    CHECK_EQ_INT(gritty_golf_open_profile(&third, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(third.sent_score, score);
+    CHECK_EQ_INT(gritty_golf_score_to_send(&third), 0);
+    CHECK(replay_level(&third, 1));
+    CHECK(gritty_golf_score_to_send(&third) > score); /* progress made since is not */
+    gritty_golf_shutdown(&third);                     /* the app was killed before the hub recorded it: ... */
 
     gritty_golf_State later;
-    gritty_golf_init(&later, 3);
-    CHECK_EQ_INT(gritty_golf_open_profile(&later, "GG Adapter Sent", "."), SAVE_OK);
+    gritty_golf_init(&later, 4);
+    CHECK_EQ_INT(gritty_golf_open_profile(&later, "GG Adapter Test", "."), SAVE_OK);
+    CHECK_EQ_INT(later.sent_score, score);                                      /* the note did not move */
     CHECK_EQ_INT(gritty_golf_score_to_send(&later), gritty_golf_score(&later)); /* ... so it goes in now */
     gritty_golf_shutdown(&later);
-
-    /* a profile from before this existed has progress and no note: that progress is recorded on the way out
-     */
-    remove(sent);
-    gritty_golf_State old;
-    gritty_golf_init(&old, 4);
-    CHECK_EQ_INT(gritty_golf_open_profile(&old, "GG Adapter Sent", "."), SAVE_OK);
-    CHECK_EQ_INT(old.sent_score, 0);
-    CHECK(gritty_golf_score_to_send(&old) > 0);
-    gritty_golf_shutdown(&old);
-
-    /* a note that is not a number, or is negative, is "nothing sent" */
-    FILE *f = fopen(sent, "w");
-    CHECK(f != NULL);
-    if (f != NULL) {
-        fputs("garbage", f);
-        fclose(f);
-    }
-    gritty_golf_State junk;
-    gritty_golf_init(&junk, 5);
-    CHECK_EQ_INT(gritty_golf_open_profile(&junk, "GG Adapter Sent", "."), SAVE_OK);
-    CHECK_EQ_INT(junk.sent_score, 0);
-    gritty_golf_shutdown(&junk);
-    f = fopen(sent, "w");
-    if (f != NULL) {
-        fputs("-300\n", f);
-        fclose(f);
-    }
-    gritty_golf_State negative;
-    gritty_golf_init(&negative, 6);
-    CHECK_EQ_INT(gritty_golf_open_profile(&negative, "GG Adapter Sent", "."), SAVE_OK);
-    CHECK_EQ_INT(negative.sent_score, 0);
-    gritty_golf_shutdown(&negative);
-
-    remove(file);
-    remove(sent);
+    clean_up();
 }
 
 static void test_all_cleared_profile_starts_on_the_last_level(void) {
-    const char *file = "./gritty_save_gg_adapter_done.dat";
+    clean_up();
     SaveData done;
-    Save_Init(&done, "GG Adapter Done");
+    Save_Init(&done, "GG Adapter Test");
     for (int i = 0; i < LEVEL_COUNT; i++)
         Save_RecordClear(&done, i, 1, 1.0f);
-    CHECK(Save_Write(&done, file));
+    char line[ARC_STATE_LINE_MAX + 1];
+    make_line(line, sizeof(line), "gg_adapter_test", 0, done, true);
+    CHECK(arc_state_set(STATE, OWNER, line));
 
     gritty_golf_State s;
     gritty_golf_init(&s, 1);
-    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Done", "."), SAVE_OK);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "."), SAVE_OK);
     CHECK_EQ_INT(s.game.level_idx, LEVEL_COUNT - 1);
     gritty_golf_shutdown(&s);
-    remove(file);
+    clean_up();
 }
 
 static void test_in_memory_run_writes_no_file(void) {
+    clean_up();
     remove("gritty_save.dat");
     remove("gritty_save_player.dat");
     gritty_golf_State s;
     gritty_golf_init(&s, 1);
-    CHECK(replay_level(&s, 0)); /* clearing a level autosaves; with no path that must not touch the disk */
-    step_idle(&s, 120);         /* running seconds mark the save dirty: shutdown must not flush it either */
+    CHECK(replay_level(&s, 0)); /* clearing a level saves; with no path that must not touch the disk */
+    step_idle(&s, 120);         /* running seconds make the save differ: shutdown must not flush it either */
     gritty_golf_mark_sent(&s);  /* the note of what was handed over has no place to go either */
-    CHECK(s.sent_score > 0 && s.sent_path[0] == '\0');
+    CHECK(s.sent_score > 0 && s.state_path[0] == '\0');
     gritty_golf_shutdown(&s);
+    CHECK(!file_exists(STATE));
+    CHECK(!file_exists(STATE ".tmp"));
     CHECK(!file_exists("gritty_save.dat"));
     CHECK(!file_exists("gritty_save_player.dat"));
     CHECK(!file_exists("gritty_save_player.dat.sent"));
     CHECK(!file_exists(".sent"));
+
+    /* the same for a profile that was opened without a folder */
+    gritty_golf_State nodir;
+    gritty_golf_init(&nodir, 2);
+    CHECK_EQ_INT(gritty_golf_open_profile(&nodir, "GG Adapter Test", ""), SAVE_NOT_FOUND);
+    CHECK_EQ_INT(gritty_golf_open_profile(&nodir, "GG Adapter Test", NULL), SAVE_NOT_FOUND);
+    CHECK(replay_level(&nodir, 0));
+    gritty_golf_shutdown(&nodir);
+    CHECK(!file_exists(STATE));
+}
+
+/* A folder that cannot be written: the game plays on, the score still counts in memory, and the write is
+ * tried again later instead of 60 times a second. */
+static void test_a_write_that_fails_does_not_stop_the_game(void) {
+    gritty_golf_State s;
+    gritty_golf_init(&s, 1);
+    CHECK_EQ_INT(gritty_golf_open_profile(&s, "GG Adapter Test", "no_such_dir"), SAVE_NOT_FOUND);
+    CHECK(s.state_path[0] != '\0');
+    CHECK(replay_level(&s, 0));
+    CHECK(gritty_golf_score(&s) > 0);
+    CHECK(s.retry_frame > 0 && s.retry_frame > s.frames - 5); /* it waits before the next try */
+    gritty_golf_mark_sent(&s);
+    CHECK(s.sent_score > 0);
+    gritty_golf_shutdown(&s); /* the last try fails too: no crash */
 }
 
 /* ---- monkey ---------------------------------------------------------------------------------------- */
@@ -738,10 +1090,19 @@ int main(void) {
     RUN(test_replay_of_level_zero_scores);
     RUN(test_full_campaign_ends_with_the_action_button);
     RUN(test_profile_roundtrip);
+    RUN(test_profiles_share_the_file_with_everyone_else);
+    RUN(test_a_better_record_is_saved);
+    RUN(test_the_time_played_is_saved_when_the_game_closes);
+    RUN(test_only_the_oldest_player_is_forgotten_when_the_file_is_full);
+    RUN(test_a_damaged_line_is_never_used);
+    RUN(test_values_of_a_line_are_clamped);
+    RUN(test_old_files_move_into_the_state_file_once);
+    RUN(test_old_files_that_are_odd);
     RUN(test_the_score_to_send_is_what_is_new);
     RUN(test_what_was_handed_over_is_remembered_with_the_profile);
     RUN(test_all_cleared_profile_starts_on_the_last_level);
     RUN(test_in_memory_run_writes_no_file);
+    RUN(test_a_write_that_fails_does_not_stop_the_game);
     RUN(test_same_input_same_result);
     RUN(test_monkey_never_breaks_invariants);
     RUN(test_monkey_with_aim_assist);

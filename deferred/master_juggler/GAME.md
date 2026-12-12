@@ -12,11 +12,11 @@ Memantulkan bola caranya sederhana: bola yang jatuh ke trampolin dipantulkan ke 
 
 Kalau satu bola jatuh melewati lantai, **semua bola langsung menjadi abu-abu dan tidak bisa dipantulkan lagi** pada percobaan itu (`first_lost`). Kamu hanya menunggu sisa bola jatuh. Kalau seluruh bola hilang, percobaan itu gagal: satu nyawa hilang dan level yang sama diulang. Nyawa ada 3 (`MJ_LIVES`; ini aturan baru di port ini, game aslinya tidak pernah selesai). Nyawa habis berarti game berakhir. Menyelesaikan level 32 juga mengakhiri game ("ALL 32 LEVELS DONE!").
 
-**Lanjut dari level terakhir.** Level yang kamu capai disimpan per nama pemain di file kecil `master_juggler_progress.txt`. Saat kamu membuka game lagi, layar pertama langsung menawarkan level itu ("continuing from your saved level"), dan skor awalnya sudah `level - 1` karena level-level di bawahnya memang sudah kamu selesaikan. Di layar pertama itu kamu bisa menurunkan level awal dengan Atas/Bawah (atau roda mouse), sampai level 1 kalau mau mulai dari nol, tapi tidak bisa melompat lebih tinggi dari level yang sudah kamu capai. Begitu percobaan pertama dimulai, level awal terkunci. Progress yang tersimpan tidak pernah turun: main ulang dari level 1 untuk latihan tidak menghapusnya.
+**Lanjut dari level terakhir.** Level yang kamu capai disimpan per nama pemain sebagai baris `master_juggler|nama|level` di `state.txt` (file bersama di folder data yang juga dipakai hub dan game lain; `master_juggler_progress.txt` dari versi sebelumnya dipindahkan ke sana sekali, lalu dihapus). Saat kamu membuka game lagi, layar pertama langsung menawarkan level itu ("continuing from your saved level"), dan skor awalnya sudah `level - 1` karena level-level di bawahnya memang sudah kamu selesaikan. Di layar pertama itu kamu bisa menurunkan level awal dengan Atas/Bawah (atau roda mouse), sampai level 1 kalau mau mulai dari nol, tapi tidak bisa melompat lebih tinggi dari level yang sudah kamu capai. Begitu percobaan pertama dimulai, level awal terkunci. Progress yang tersimpan tidak pernah turun: main ulang dari level 1 untuk latihan tidak menghapusnya.
 
 Tulisan merah "a ball was lost: try again" hanya muncul di layar tunggu **tepat setelah percobaan yang gagal**. Setelah level lulus, tulisan itu hilang walaupun nyawamu masih kurang dari 3.
 
-Aturan ada di `master_juggler_logic.c` (tanpa raylib, bisa di-test di terminal). `master_juggler_game.c` membaca input, menggambar, memutar bunyi, dan membaca/menulis file progress.
+Aturan ada di `master_juggler_logic.c` (tanpa raylib, bisa di-test di terminal). `master_juggler_game.c` membaca input, menggambar, memutar bunyi, dan membaca/menulis progress (lewat `state.txt`).
 
 **Kalau cuma punya 1 menit:** `step_ball` memuat semua fisika dan aturan satu bola (jatuh, pantul, selesai, hilang); `start_try` menyiapkan percobaan; `level_complete` dan `try_failed` adalah dua akhir percobaan; `master_juggler_resume` dan `pick_start_level` mengurus lanjut dari level tersimpan.
 
@@ -61,7 +61,7 @@ Detail dari kode:
 | `tests/test_master_juggler.c` | 37 unit test (hanya logic) | menambah atau mengubah aturan |
 | `CMakeLists.txt` | Mendaftarkan game ke build | menambah file `.c` atau test baru |
 | `core/include/arcade/playfield.h` | Lapangan potret 480 x 684 yang dipakai bersama | jarang |
-| `master_juggler_progress.txt` (dibuat saat main, di `data_dir`, di-ignore git) | Satu baris `nama|level` per pemain | lihat "Jebakan" sebelum mengubah formatnya |
+| baris `master_juggler` di `state.txt` (dibuat saat main, di `data_dir`, di-ignore git) | Satu baris `master_juggler|nama|level` per pemain; baris pemilik lain tidak disentuh | lihat "Jebakan" sebelum mengubah formatnya |
 | `GAME.md` | Dokumen ini | aturan atau kode berubah |
 | `AGENTS.md` | Instruksi untuk AI agent (tidak diterjemahkan) | jarang; ikuti aturan di file itu |
 
@@ -100,15 +100,15 @@ Detail dari kode:
 | `master_juggler_resume(s, level)` | Mulai dari level tersimpan: `level`, `resume_level`, `best = level - 1` | `play()`, test |
 | `master_juggler_progress_level(s)` | Level yang harus disimpan: `max(resume_level, level)` | `play()`, test |
 | `master_juggler_progress_load(path, player)` | Level tersimpan pemain itu, atau 1 | `play()`, test |
-| `master_juggler_progress_save(path, player, level)` | Menulis ulang file lewat file sementara; `false` kalau gagal | `play()`, test |
+| `master_juggler_progress_save(path, player, level)` | Mengganti baris `master_juggler` di file status `path` (`arc_state_store`, lewat file sementara; baris pemilik lain disalin apa adanya); `false` kalau gagal | `play()`, test |
 | `master_juggler_stage(bounces, level)` | Warna 0..3 dari jumlah pantulan | front-end, `step_ball`, test |
 | `master_juggler_launch_tick(level, i)` | Tick peluncuran bola ke-i | `step`, test |
 | `step_ball(s, i, k)` (static) | Fisika dan aturan satu bola; `true` kalau percobaan baru berakhir | `master_juggler_step` |
 | `start_try`, `new_ball`, `level_complete`, `try_failed` (static) | Siklus percobaan | `step`, `step_ball` |
 | `pick_start_level(s, in)` (static) | Memilih level awal di layar pertama | `master_juggler_step` |
 | `move_bar(s, in, dt)` (static) | Trampolin mengikuti mouse atau keyboard, dijepit ke lapangan | `master_juggler_step` |
-| `progress_read`, `progress_key` (static) | Membaca baris `nama|level` yang sah dan membersihkan nama | `progress_load`, `progress_save` |
-| `progress_path(ctx, out, size)` (static, front-end) | `<data_dir>/master_juggler_progress.txt` (tanda `/` ditambah kalau perlu) | `play()` |
+| `progress_read`, `progress_line`, `emit_progress`, `progress_key` (static) | Membaca baris `nama|level` yang sah (callback `progress_line` untuk `arc_state_scan`), menuliskannya kembali, dan membersihkan nama | `progress_load`, `progress_save` |
+| `progress_path(ctx, out, size)` (static, front-end) | `<data_dir>/state.txt` (`arc_state_path`) dan memindahkan `master_juggler_progress.txt` lama ke dalamnya sekali (`arc_state_import`) | `play()` |
 
 ## Angka yang bisa diutak-atik
 | Konstanta | Nilai sekarang | File | Efek kalau diubah |
@@ -118,7 +118,8 @@ Detail dari kode:
 | `MJ_BAR_W` | `90` px | `master_juggler_logic.h` | lebar trampolin |
 | `MJ_BALL_R` | `15` px | `master_juggler_logic.h` | radius bola |
 | `MJ_OVER_DELAY` | `1.2` detik | `master_juggler_logic.h` | lama bola terakhir terlihat sebelum game ditutup |
-| `MJ_PROGRESS_FILE` | `master_juggler_progress.txt` | `master_juggler_logic.h` | nama file progress |
+| `MJ_STATE_OWNER` | `master_juggler` | `master_juggler_logic.h` | pemilik baris game ini di `state.txt` |
+| `MJ_PROGRESS_FILE` | `master_juggler_progress.txt` | `master_juggler_logic.h` | nama file progress versi lama (hanya untuk diimpor) |
 | `MJ_BAR_HIT_HALF_W` | `60` px | `master_juggler_logic.c` | jangkauan pantulan (lebih lebar dari trampolin yang digambar) |
 | `MJ_KEY_SPEED` | `420` px/detik | `master_juggler_logic.c` | kecepatan trampolin lewat keyboard |
 | `MJ_WALL` | `15` px | `master_juggler_logic.c` | jarak dinding dari tepi lapangan |
@@ -175,6 +176,8 @@ Test file progress menulis `master_juggler_progress_test.tmp` di folder kerja (`
 | `test_progress_levels_are_clamped` | Level yang disimpan dijepit ke 1..32 |
 | `test_progress_file_ignores_bad_lines` | File rusak atau diedit tangan tidak membuat game crash: baris tanpa pemisah, nama kosong, level bukan angka, di luar 1..32, sisa karakter, baris sangat panjang, dan byte biner dilewati |
 | `test_progress_file_forgets_the_oldest_player_when_full` | Lebih dari 64 pemain: yang paling lama dilupakan |
+| `test_progress_shares_the_state_file_with_the_other_owners` | Menyimpan progress tidak mengubah baris `online`, `identity`, dan `beat_dodge` di file yang sama; satu baris per pemain |
+| `test_the_progress_file_of_the_first_version_is_moved_in` | `nama|level` dari file lama dipindahkan dan file lama dihapus; level di luar 1..32 tetap diabaikan |
 | `test_progress_save_fails_cleanly_for_a_bad_path` | Folder yang tidak ada: simpan mengembalikan `false`, muat mengembalikan 1 |
 | `test_a_new_session_continues_where_the_last_one_ended` | Satu sesi penuh: simpan, buka lagi, lanjut dari level yang sama dengan skor yang benar |
 | `test_monkey_with_a_resumed_run_never_breaks_invariants` | Input acak pada run yang di-resume: level, `best`, dan progress selalu valid |
@@ -183,7 +186,7 @@ Test file progress menulis `master_juggler_progress_test.tmp` di folder kerja (`
 
 ## Jebakan dan hal yang perlu diingat
 - **Jangan menurunkan tulisan "try again" dari `lives < MJ_LIVES`.** Itu bug yang diperbaiki: kondisi itu tetap benar sepanjang sisa run, jadi tulisan muncul lagi di layar level berikutnya padahal percobaan terakhir berhasil. Yang benar adalah `last_try_failed`, yang dinyalakan `try_failed` dan dimatikan `start_try`.
-- **File progress terpisah dari `scores.txt` dengan sengaja.** Hub memegang papan skor di memori dan menulis ulang seluruh `scores.txt`, jadi apa pun yang ditambahkan game ke file itu akan tertimpa.
+- **Progress terpisah dari `scores.txt` dengan sengaja.** Hub memegang papan skor di memori dan menulis ulang seluruh `scores.txt`, jadi apa pun yang ditambahkan game ke file itu akan tertimpa. Karena itu progress hidup di `state.txt`, yang aturannya (`core/include/arcade/state.h`) memang membuat setiap pemilik hanya mengganti baris miliknya.
 - Skor run yang di-resume membawa level sebelumnya: mulai dari level 6 lalu kalah langsung berskor 5, bukan 0. Itu menjaga arti skor ("level tertinggi yang selesai") tapi berarti papan skor bisa berisi beberapa entri 5 dari pemain yang sama.
 - Melompati level hanya mungkin sampai level yang pernah dicapai di komputer dan nama pemain yang sama. File progress bisa diedit tangan; itu diterima sebagai kejujuran, bukan keamanan.
 - Nama pemain dipotong 15 karakter dan `|` serta karakter kontrol diganti `_`. Dua nama yang hanya beda setelah karakter ke-15 akan dianggap sama.
@@ -241,9 +244,9 @@ PROSEDUR start_try
     reset penghitung bola; level awal terkunci; percobaan_gagal <- salah
 
 PROSEDUR simpan_progress(path, pemain, level)
-    baca semua baris yang sah; cari pemain (tanpa peduli huruf besar-kecil)
+    baca semua baris `master_juggler` yang sah; cari pemain (tanpa peduli huruf besar-kecil)
     JIKA belum ada MAKA tambah (buang yang paling lama kalau sudah 64)
-    tulis ke file sementara; ganti file asli
+    ganti hanya baris `master_juggler` di state.txt (file sementara, lalu ganti file asli; baris lain tidak berubah)
 ```
 
 ## Flowchart (untuk laporan)
@@ -279,10 +282,10 @@ flowchart TD
 |--------------------|-------------------------|
 | Struct (13) | `master_juggler_logic.h` : `master_juggler_State`; `MjProgress` di `master_juggler_logic.c` |
 | Array (9) | `x[]`, `y[]`, `spx[]`, `spy[]`, `alpha[]`, `bounces[]`, `visible[]`; larik `MjProgress rows[]` |
-| String (9) | `progress_key` (menyalin dan membersihkan nama), `strchr`, `strtol` di `progress_read` |
-| Perulangan (6) | `for` atas semua bola di `master_juggler_step`; `while (fgets)` di `progress_read` |
+| String (9) | `progress_key` (menyalin dan membersihkan nama), `strchr`, `strtol` di `progress_line` |
+| Perulangan (6) | `for` atas semua bola di `master_juggler_step`; `for` atas semua pemain di `master_juggler_progress_save` dan `emit_progress` |
 | Percabangan (5) | `step_ball` (dinding, selesai, hilang, pantul), `level_complete`, `try_failed` |
 | Prosedur, fungsi (11) | `new_ball`, `start_try`, `pick_start_level`, `master_juggler_stage` |
 | Pointer (10) | setiap parameter `master_juggler_State *s`; `char *end` pada `strtol` |
-| File handling (13) | `master_juggler_progress_load` dan `_save`: `fopen`, `fgets`, `fprintf`, `rename`, validasi tiap baris |
+| File handling (13) | `master_juggler_progress_load` dan `_save` lewat `arc_state_scan` / `arc_state_store` (`core/src/state.c`: `fopen`, `fgetc`, `fprintf`, `rename`), validasi tiap baris di `progress_line` |
 | Fungsi matematika (12) | `powf` untuk redaman, `fabsf`, `arc_clampf`, `arc_clampi` |

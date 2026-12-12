@@ -2,11 +2,13 @@
 #include <string.h>
 
 #include "arcade/lbnet.h"
+#include "arcade/state.h"
 #include "arcade_test.h"
 
-#define OUTBOX_FILE "arcade_test_lbnet_outbox.tmp"
-#define CACHE_FILE "arcade_test_lbnet_cache.tmp"
-#define TOKEN_FILE "arcade_test_lbnet_token.tmp"
+#define STATE_FILE "arcade_test_lbnet_state.tmp"
+#define OLD_OUTBOX "arcade_test_lbnet_old_outbox.tmp"
+#define OLD_CACHE "arcade_test_lbnet_old_cache.tmp"
+#define OLD_TOKEN "arcade_test_lbnet_old_token.tmp"
 
 #define DODGE_HARD "beat_dodge:Dodge / Bopeebo / hard"
 
@@ -277,23 +279,25 @@ static void test_outbox_save_load_and_damaged_file(void) {
     lbn_outbox_init(&ob);
     lbn_outbox_add(&ob, DODGE_HARD, "ana", 900, 1700000000LL);
     lbn_outbox_add(&ob, "echo_maze", "budi", 40, 1700000100LL);
-    CHECK(lbn_outbox_save(&ob, OUTBOX_FILE));
-    CHECK_EQ_INT(lbn_outbox_load(&back, OUTBOX_FILE), 2);
+    CHECK(lbn_outbox_save(&ob, STATE_FILE));
+    CHECK_EQ_INT(lbn_outbox_load(&back, STATE_FILE), 2);
     CHECK_STR_EQ(back.items[0].game, DODGE_HARD);
     CHECK_EQ_INT(back.items[0].score, 900);
     CHECK_EQ_INT(back.items[1].stamp, 1700000100LL);
-    remove(OUTBOX_FILE);
-    CHECK_EQ_INT(lbn_outbox_load(&back, OUTBOX_FILE), -1); /* missing file */
+    remove(STATE_FILE);
+    CHECK_EQ_INT(lbn_outbox_load(&back, STATE_FILE), -1); /* missing file */
     CHECK_EQ_INT(back.count, 0);
 
     /* a hand-edited file: garbage lines are skipped and the one-per-player rule still holds */
-    FILE *fp = fopen(OUTBOX_FILE, "w");
+    FILE *fp = fopen(STATE_FILE, "w");
     CHECK(fp != NULL);
-    fputs("g|ana|10|1\nnot a score line\ng|ANA|30|2\ng|ana|20|3\n\ng|budi|x|4\n", fp);
+    fputs("outbox|g|ana|10|1\noutbox|not a score line\noutbox|g|ANA|30|2\noutbox|g|ana|20|3\noutbox|\n"
+          "outbox|g|budi|x|4\nonline|enabled|1\n",
+          fp);
     fclose(fp);
-    CHECK_EQ_INT(lbn_outbox_load(&back, OUTBOX_FILE), 1);
+    CHECK_EQ_INT(lbn_outbox_load(&back, STATE_FILE), 1);
     CHECK_EQ_INT(back.items[0].score, 30);
-    remove(OUTBOX_FILE);
+    remove(STATE_FILE);
 }
 
 /* ---------------------------------------------------------------- cache */
@@ -355,8 +359,8 @@ static void test_cache_save_load_and_damaged_file(void) {
     lbn_cache_put(&c, &t);
     make_table(&t, "empty_board", 1700000600LL, 0); /* a table nobody has played: no rows, still remembered */
     lbn_cache_put(&c, &t);
-    CHECK(lbn_cache_save(&c, CACHE_FILE));
-    CHECK_EQ_INT(lbn_cache_load(&back, CACHE_FILE), 2);
+    CHECK(lbn_cache_save(&c, STATE_FILE));
+    CHECK_EQ_INT(lbn_cache_load(&back, STATE_FILE), 2);
     const OnlineTable *got = lbn_cache_get(&back, DODGE_HARD);
     CHECK(got != NULL);
     CHECK_EQ_INT(got->fetched, 1700000500LL);
@@ -365,20 +369,22 @@ static void test_cache_save_load_and_damaged_file(void) {
     CHECK_STR_EQ(got->rows[3].player, "p3");
     CHECK_EQ_INT(got->rows[3].score, 97);
     CHECK_EQ_INT(lbn_cache_get(&back, "empty_board")->count, 0);
-    remove(CACHE_FILE);
-    CHECK_EQ_INT(lbn_cache_load(&back, CACHE_FILE), -1);
+    remove(STATE_FILE);
+    CHECK_EQ_INT(lbn_cache_load(&back, STATE_FILE), -1);
 
     /* damaged: rows before any header, a bad header (its rows are skipped too), bad rows, a good table */
-    FILE *fp = fopen(CACHE_FILE, "w");
+    FILE *fp = fopen(STATE_FILE, "w");
     CHECK(fp != NULL);
-    fputs("1|orphan|5|1\n@broken-header\n1|lost|5|1\n@good|1700000000|7\n1|ana|9|1\ngarbage\n2|budi|8|2\n",
+    fputs("cache|1|orphan|5|1\ncache|@broken-header\ncache|1|lost|5|1\ncache|@good|1700000000|7\ncache|1|ana|"
+          "9|1\n"
+          "cache|garbage\ncache|2|budi|8|2\nonline|enabled|1\n",
           fp);
     fclose(fp);
-    CHECK_EQ_INT(lbn_cache_load(&back, CACHE_FILE), 1);
+    CHECK_EQ_INT(lbn_cache_load(&back, STATE_FILE), 1);
     CHECK_EQ_INT(back.tables[0].players, 7);
     CHECK_EQ_INT(back.tables[0].count, 2);
     CHECK_STR_EQ(back.tables[0].rows[1].player, "budi");
-    remove(CACHE_FILE);
+    remove(STATE_FILE);
 }
 
 /* ---------------------------------------------------------------- the client */
@@ -408,7 +414,7 @@ static void test_client_without_opt_in_or_work_sends_nothing(void) {
 static void test_client_first_run_registers_then_submits(void) {
     fresh_client();
     g_c.token[0] = '\0'; /* a new install */
-    lbn_set_paths(&g_c, OUTBOX_FILE, "", TOKEN_FILE);
+    lbn_set_state(&g_c, STATE_FILE);
     say(&g_fake, 200, "ok|newtoken_01\n");
     say(&g_fake, 200, "ok|3|17\n");
     lbn_queue_score(&g_c, DODGE_HARD, "ana", 1250, 1700000000LL, 1000);
@@ -444,12 +450,11 @@ static void test_client_first_run_registers_then_submits(void) {
     static LbnClient back;
     LbnTransport tr = {fake_start, fake_poll, &g_fake};
     lbn_init(&back, &tr);
-    lbn_set_paths(&back, OUTBOX_FILE, "", TOKEN_FILE);
+    lbn_set_state(&back, STATE_FILE);
     lbn_load(&back);
     CHECK_STR_EQ(back.token, "newtoken_01");
     CHECK_EQ_INT(back.outbox.count, 0);
-    remove(OUTBOX_FILE);
-    remove(TOKEN_FILE);
+    remove(STATE_FILE);
 
     pump(1000, 20); /* idle again: no more requests */
     CHECK_EQ_INT(g_fake.started, 2);
@@ -575,7 +580,7 @@ static void test_only_a_real_refusal_drops_a_score(void) {
 
 static void test_unknown_token_means_register_again(void) {
     fresh_client();
-    lbn_set_paths(&g_c, "", "", TOKEN_FILE);
+    lbn_set_state(&g_c, STATE_FILE);
     say(&g_fake, 401, "err|unknown_token\n");
     lbn_queue_score(&g_c, "g", "ana", 10, 1, 1000);
     pump(1000, 2);
@@ -591,7 +596,7 @@ static void test_unknown_token_means_register_again(void) {
     CHECK_STR_EQ(g_fake.paths[2], "/v1/scores");
     CHECK_STR_EQ(g_c.token, "freshtoken");
     CHECK_EQ_INT(g_c.outbox.count, 0);
-    remove(TOKEN_FILE);
+    remove(STATE_FILE);
 }
 
 static void test_a_better_score_queued_while_sending_is_still_sent(void) {
@@ -665,7 +670,7 @@ static void test_everything_survives_a_restart(void) {
     /* session 1: online, a table is fetched (the first request registers this install) */
     fresh_client();
     g_c.token[0] = '\0';
-    lbn_set_paths(&g_c, OUTBOX_FILE, CACHE_FILE, TOKEN_FILE);
+    lbn_set_state(&g_c, STATE_FILE);
     say(&g_fake, 200, "ok|installtoken\n");
     say(&g_fake, 200, "ok|2\n1|ana|900|1700000001\n2|budi|800|1700000002\n");
     lbn_want_table(&g_c, "g", 3000);
@@ -683,7 +688,7 @@ static void test_everything_survives_a_restart(void) {
     static LbnClient b;
     LbnTransport tr = {fake_start, fake_poll, &g_fake};
     lbn_init(&b, &tr);
-    lbn_set_paths(&b, OUTBOX_FILE, CACHE_FILE, TOKEN_FILE);
+    lbn_set_state(&b, STATE_FILE);
     lbn_load(&b);
     lbn_enable(&b, true);
     CHECK_STR_EQ(b.token, "installtoken");
@@ -694,20 +699,139 @@ static void test_everything_survives_a_restart(void) {
     CHECK(t != NULL);
     CHECK_EQ_INT(t->count, 2);
     CHECK_EQ_INT(t->fetched, 3000);
-    remove(OUTBOX_FILE);
-    remove(CACHE_FILE);
-    remove(TOKEN_FILE);
+    remove(STATE_FILE);
 }
 
 static void test_unwritable_storage_is_reported_but_nothing_breaks(void) {
     fresh_client();
-    lbn_set_paths(&g_c, "no_such_dir/outbox.txt", "", "");
+    lbn_set_state(&g_c, "no_such_dir/state.txt");
     lbn_queue_score(&g_c, "g", "ana", 10, 1, 1000);
     CHECK(g_c.storage_error); /* the app can warn: the score lives in memory only */
     CHECK_EQ_INT(g_c.outbox.count, 1);
     say(&g_fake, 200, "ok|1|1\n");
     pump(1000, 2);
     CHECK_EQ_INT(g_c.outbox.count, 0); /* and it is still delivered */
+}
+
+/* ---------------------------------------------------------------- one file for everything */
+static int lines_of(const char *owner) {
+    return arc_state_scan(STATE_FILE, owner, NULL, NULL);
+}
+
+static void test_outbox_cache_and_token_share_one_file_and_leave_each_other_alone(void) {
+    remove(STATE_FILE);
+    fresh_client();
+    g_c.token[0] = '\0';
+    lbn_set_state(&g_c, STATE_FILE);
+    /* somebody else's line (a game's setting) is in the file already */
+    CHECK(arc_state_set(STATE_FILE, "beat_dodge", "slide|1"));
+
+    say(&g_fake, 200, "ok|sharedtoken\n");
+    say(&g_fake, 200, "ok|2\n1|ana|900|1700000001\n2|budi|800|1700000002\n");
+    lbn_want_table(&g_c, "g", 3000);
+    pump(3000, 6);
+    lbn_queue_score(&g_c, "g", "ana", 950, 3100,
+                    3100); /* the server does not answer any more: it stays queued */
+    pump(3100, 3);
+    CHECK_EQ_INT(g_c.outbox.count, 1);
+    CHECK_EQ_INT(lines_of("identity"), 1);
+    CHECK_EQ_INT(lines_of("outbox"), 1);
+    CHECK_EQ_INT(lines_of("cache"), 3); /* a header and two rows */
+    char out[40];
+    CHECK(arc_state_get(STATE_FILE, "beat_dodge", out, sizeof(out)));
+    CHECK_STR_EQ(out, "slide|1"); /* untouched by three different writers */
+
+    lbn_clear_outbox(&g_c); /* the player turned online scores off */
+    CHECK_EQ_INT(lines_of("outbox"), 0);
+    CHECK_EQ_INT(lines_of("cache"), 3);
+    CHECK_EQ_INT(lines_of("identity"), 1);
+    CHECK_EQ_INT(lines_of("beat_dodge"), 1);
+    remove(STATE_FILE);
+}
+
+static void test_a_forgotten_token_leaves_no_line_behind(void) {
+    remove(STATE_FILE);
+    fresh_client();
+    lbn_set_state(&g_c, STATE_FILE);
+    CHECK(arc_state_set(STATE_FILE, "identity", "oldtoken"));
+    lbn_load(&g_c);
+    CHECK_STR_EQ(g_c.token, "oldtoken");
+    say(&g_fake, 401, "err|unknown_token\n");
+    lbn_queue_score(&g_c, "g", "ana", 10, 1, 1000);
+    pump(1000, 2);
+    CHECK_EQ_INT(g_c.token[0], '\0');
+    CHECK_EQ_INT(lines_of("identity"), 0); /* gone, not an empty line that the next start has to explain */
+    remove(STATE_FILE);
+}
+
+static void write_old(const char *path, const char *text) {
+    FILE *fp = fopen(path, "w");
+    if (fp != NULL) {
+        fputs(text, fp);
+        fclose(fp);
+    }
+}
+
+static bool exists(const char *path) {
+    FILE *fp = fopen(path, "r");
+    if (fp != NULL)
+        fclose(fp);
+    return fp != NULL;
+}
+
+/* The three files of the first version, in the exact format that version wrote them, come out of the new
+ * storage as the same data. */
+static void test_the_files_of_the_first_version_move_into_the_state_file(void) {
+    remove(STATE_FILE);
+    write_old(OLD_OUTBOX,
+              "beat_dodge:Dodge / Bopeebo / hard|ana|900|1700000000\necho_maze|budi|40|1700000100\n");
+    write_old(OLD_CACHE,
+              "@g|1700000500|9\n1|ana|900|1700000001\n2|budi|800|1700000002\n@empty|1700000600|0\n");
+    write_old(OLD_TOKEN, "a1B2c3D4e5F6g7H8i9J0k-L_m-N_o-P_\n");
+
+    lbn_import_old_files(STATE_FILE, OLD_OUTBOX, OLD_CACHE, OLD_TOKEN);
+    CHECK(!exists(OLD_OUTBOX)); /* read back, found identical, removed */
+    CHECK(!exists(OLD_CACHE));
+    CHECK(!exists(OLD_TOKEN));
+
+    static LbnClient back;
+    LbnTransport tr = {fake_start, fake_poll, &g_fake};
+    lbn_init(&back, &tr);
+    lbn_set_state(&back, STATE_FILE);
+    lbn_load(&back);
+    CHECK_STR_EQ(back.token, "a1B2c3D4e5F6g7H8i9J0k-L_m-N_o-P_");
+    CHECK_EQ_INT(back.outbox.count, 2);
+    CHECK_STR_EQ(back.outbox.items[0].game, DODGE_HARD);
+    CHECK_EQ_INT(back.outbox.items[0].score, 900);
+    CHECK_EQ_INT(back.outbox.items[1].stamp, 1700000100LL);
+    const OnlineTable *t = lbn_table(&back, "g");
+    CHECK(t != NULL);
+    CHECK_EQ_INT(t->players, 9);
+    CHECK_EQ_INT(t->count, 2);
+    CHECK_STR_EQ(t->rows[1].player, "budi");
+    CHECK(lbn_table(&back, "empty") != NULL);
+
+    /* a second start has nothing to import and changes nothing */
+    lbn_import_old_files(STATE_FILE, OLD_OUTBOX, OLD_CACHE, OLD_TOKEN);
+    CHECK_EQ_INT(lines_of("outbox"), 2);
+
+    /* an old file that turns up after the state file has an answer is left alone: the state file wins */
+    write_old(OLD_TOKEN, "someothertoken\n");
+    lbn_import_old_files(STATE_FILE, OLD_OUTBOX, OLD_CACHE, OLD_TOKEN);
+    CHECK(exists(OLD_TOKEN));
+    char out[80];
+    CHECK(arc_state_get(STATE_FILE, "identity", out, sizeof(out)));
+    CHECK_STR_EQ(out, "a1B2c3D4e5F6g7H8i9J0k-L_m-N_o-P_");
+    remove(OLD_TOKEN);
+    remove(STATE_FILE);
+}
+
+static void test_missing_old_files_and_empty_paths_import_nothing(void) {
+    remove(STATE_FILE);
+    lbn_import_old_files(STATE_FILE, OLD_OUTBOX, OLD_CACHE, OLD_TOKEN);
+    lbn_import_old_files("", OLD_OUTBOX, OLD_CACHE, OLD_TOKEN);
+    lbn_import_old_files(STATE_FILE, "", "", "");
+    CHECK(!exists(STATE_FILE)); /* nothing to move: not even an empty state file appears */
 }
 
 /* The exact bytes the deployed Cloudflare Worker (the arcade-leaderboard-server repository) answered,
@@ -748,7 +872,7 @@ static void test_parse_what_the_real_server_sent(void) {
 
 static void test_clearing_the_outbox_forgets_what_was_waiting(void) {
     fresh_client();
-    lbn_set_paths(&g_c, OUTBOX_FILE, "", "");
+    lbn_set_state(&g_c, STATE_FILE);
     lbn_queue_score(&g_c, "g", "ana", 10, 1, 100);
     lbn_queue_score(&g_c, "h", "ana", 20, 2, 100);
     CHECK_EQ_INT(g_c.outbox.count, 2);
@@ -757,8 +881,8 @@ static void test_clearing_the_outbox_forgets_what_was_waiting(void) {
     pump(100, 5);
     CHECK_EQ_INT(g_fake.started, 0); /* nothing is sent any more */
     static Outbox back; /* and the file on disk is empty too, so a restart does not bring the scores back */
-    CHECK_EQ_INT(lbn_outbox_load(&back, OUTBOX_FILE), 0);
-    remove(OUTBOX_FILE);
+    CHECK_EQ_INT(lbn_outbox_load(&back, STATE_FILE), 0);
+    remove(STATE_FILE);
 }
 
 static void test_which_server_addresses_are_allowed(void) {
@@ -855,6 +979,10 @@ int main(void) {
     RUN(test_failed_fetch_keeps_the_old_copy);
     RUN(test_everything_survives_a_restart);
     RUN(test_unwritable_storage_is_reported_but_nothing_breaks);
+    RUN(test_outbox_cache_and_token_share_one_file_and_leave_each_other_alone);
+    RUN(test_a_forgotten_token_leaves_no_line_behind);
+    RUN(test_the_files_of_the_first_version_move_into_the_state_file);
+    RUN(test_missing_old_files_and_empty_paths_import_nothing);
     RUN(test_clearing_the_outbox_forgets_what_was_waiting);
     RUN(test_which_server_addresses_are_allowed);
     RUN(test_refresh_asks_again_even_when_the_copy_is_fresh);

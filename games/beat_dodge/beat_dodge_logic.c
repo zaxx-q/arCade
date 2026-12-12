@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "arcade/assets.h"
+#include "arcade/state.h"
 #include "arcade/str.h"
 
 /* ------------------------------------------------------------------ songs */
@@ -678,28 +679,12 @@ void bd_run_sync(bd_Run *r, float clock_seconds) {
 
 /* ------------------------------------------------------------------ the remembered controls */
 bool bd_controls_load(const char *path) {
-    FILE *fp = fopen(path, "r");
-    if (fp == NULL)
-        return false; /* no file yet: the standard controls */
     char line[32];
-    bool on = fgets(line, sizeof(line), fp) != NULL && strncmp(line, "slide|1", 7) == 0 &&
-              (line[7] == '\0' || line[7] == '\n' || line[7] == '\r'); /* exactly "slide|1" */
-    fclose(fp);
-    return on;
+    return arc_state_get(path, BD_STATE_OWNER, line, sizeof(line)) && strcmp(line, "slide|1") == 0;
 }
 
 bool bd_controls_save(const char *path, bool slide) {
-    /* a temporary file first and then replace the real one, so a crash never leaves half a file */
-    char tmp[600];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *fp = fopen(tmp, "w");
-    if (fp == NULL)
-        return false;
-    fprintf(fp, "slide|%d\n", slide ? 1 : 0);
-    if (fclose(fp) != 0)
-        return false;
-    remove(path); /* Windows rename() fails when the target already exists */
-    return rename(tmp, path) == 0;
+    return arc_state_set(path, BD_STATE_OWNER, slide ? "slide|1" : "slide|0");
 }
 
 /* ------------------------------------------------------------------ Beat Dodge rules */

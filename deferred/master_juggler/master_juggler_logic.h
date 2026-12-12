@@ -18,8 +18,11 @@
 #define MJ_LIVES 3      /* NEW RULE (the original never ends): tries lost before game over */
 #define MJ_BAR_W 90.0f
 #define MJ_BALL_R 15.0f
-#define MJ_OVER_DELAY 1.2f /* seconds the front-end may show the last miss before is_over() */
-#define MJ_PROGRESS_FILE "master_juggler_progress.txt" /* lives in the game's data folder */
+#define MJ_OVER_DELAY 1.2f              /* seconds the front-end may show the last miss before is_over() */
+#define MJ_STATE_OWNER "master_juggler" /* the lines of this game in the state file (arcade/state.h) */
+#define MJ_PROGRESS_FILE                                                                                     \
+    "master_juggler_progress.txt" /* the first version kept its lines here; arc_state_import moves them in   \
+                                   */
 
 /* Colour stage of a ball by progress (the front-end maps it to a colour). */
 #define MJ_STAGE_RED 0
@@ -68,9 +71,11 @@ void master_juggler_resume(master_juggler_State *s, int level);
  * began with and the level reached now, so playing again from level 1 never loses progress. */
 int master_juggler_progress_level(const master_juggler_State *s);
 
-/* Saved progress: a text file with one "player|level" line per player (names are case-insensitive).
+/* Saved progress: one "master_juggler|player|level" line per player in the state file at `path` (names are
+ * case-insensitive; the other owners' lines in that file are never touched).
  * load: that player's level, or 1 when the file or the player is missing. Bad lines are skipped.
- * save: sets that player's level (clamped to 1..MJ_MAX_LEVEL) and rewrites the file; false on I/O error. */
+ * save: sets that player's level (clamped to 1..MJ_MAX_LEVEL) and rewrites this game's lines; false on I/O
+ * error. At most MJ_PROGRESS_PLAYERS players are kept: the oldest is forgotten. */
 int master_juggler_progress_load(const char *path, const char *player);
 bool master_juggler_progress_save(const char *path, const char *player, int level);
 

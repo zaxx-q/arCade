@@ -2,7 +2,7 @@
 # assets/ is compiled into this library (see cmake/ArcadeAssets.cmake): the executable needs no files next to it.
 arcade_embed_assets(ARCADE_ASSETS_C)
 add_library(arcade_core STATIC
-  src/rng.c src/str.c src/input.c src/leaderboard.c src/lbnet.c src/sortlib.c src/sandbox.c src/sandbox_elements.c src/sandbox_move.c src/sandbox_react.c src/sandbox_heat.c src/sandbox_burst.c src/sandbox_color.c
+  src/rng.c src/str.c src/state.c src/input.c src/leaderboard.c src/lbnet.c src/sortlib.c src/sandbox.c src/sandbox_elements.c src/sandbox_move.c src/sandbox_react.c src/sandbox_heat.c src/sandbox_burst.c src/sandbox_color.c
   src/vault.c src/fx.c src/cli.c src/view.c src/touch.c src/listdrag.c src/hubfly.c src/accel.c src/osk.c src/synth.c src/midi.c src/assets.c "${ARCADE_ASSETS_C}")
 target_include_directories(arcade_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/include"

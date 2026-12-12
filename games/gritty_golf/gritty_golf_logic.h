@@ -46,30 +46,36 @@ bool gritty_golf_in_canvas(Vec2 canvas_point);
 
 /* ---- State ---- */
 typedef struct gritty_golf_State {
-    Game game;           /* the engine's controller: level, ball, save data, screens (owns a heap Level) */
-    unsigned seed;       /* kept for the contract; the engine has no randomness, so it never changes play */
-    bool ready;          /* game.level is allocated: call gritty_golf_shutdown() exactly once            */
-    bool finished;       /* the player left from the ending screen (every other way out is the loop's)    */
-    int sent_score;      /* the best score already handed to the hub (see gritty_golf_score_to_send)     */
-    char sent_path[560]; /* where sent_score is kept between runs ("" = in memory only)                  */
-    bool mute_toggled;   /* set when M was pressed; the front-end reads and clears it                    */
-    int frames;          /* steps taken                                                                  */
-    int quiet_frames;    /* frames since the last typed key: debounces OS key repeat                     */
-    char save_path[512]; /* "" = never write a file (tests, headless smoke runs)                         */
+    Game game;            /* the engine's controller: level, ball, save data, screens (owns a heap Level) */
+    unsigned seed;        /* kept for the contract; the engine has no randomness, so it never changes play */
+    bool ready;           /* game.level is allocated: call gritty_golf_shutdown() exactly once            */
+    bool finished;        /* the player left from the ending screen (every other way out is the loop's)    */
+    int sent_score;       /* the best score already handed to the hub (see gritty_golf_score_to_send)     */
+    bool mute_toggled;    /* set when M was pressed; the front-end reads and clears it                    */
+    int frames;           /* steps taken                                                                  */
+    int quiet_frames;     /* frames since the last typed key: debounces OS key repeat                     */
+    char state_path[512]; /* the shared state file; "" = never write a file (tests, headless smoke runs) */
+    char profile_key[32]; /* this player's key in the state file ("andi_putra")                          */
+    SaveData stored;      /* the profile as the state file has it: a difference means "save again"       */
+    int retry_frame;      /* after a failed write: the first frame that may try again                    */
 } gritty_golf_State;
 
 /* A fresh in-memory game on level 0 with a blank "Player" profile. No file is read or written. */
 void gritty_golf_init(gritty_golf_State *s, unsigned seed);
-/* Frees the heap level and flushes pending progress to disk when a save path is set. */
+/* Frees the heap level and flushes pending progress to the state file when a path is set. */
 void gritty_golf_shutdown(gritty_golf_State *s);
 
-/* Loads (or creates) this player's profile `<data_dir>/gritty_save_<player>.dat` and continues at the first
- * level not yet cleared. A damaged file is renamed to *.bad and a fresh profile starts. data_dir NULL or ""
- * keeps the profile in memory. Returns what happened to an existing file (SAVE_NOT_FOUND = new player). */
+/* Loads (or creates) this player's profile, a line of `<data_dir>/state.txt` (owner "gritty_golf"), and
+ * continues at the first level not yet cleared. A profile of the older layout (`gritty_save_<player>.dat`
+ * and its `.sent`) is moved into the state file the first time, and deleted once the line reads back the
+ * same; an old file that is damaged is renamed to *.bad. A damaged line starts a fresh profile (the first
+ * save of that player replaces it). data_dir NULL or "" keeps the profile in memory. Returns what happened
+ * to the saved profile (SAVE_NOT_FOUND = new player, SAVE_CORRUPT = it was damaged). */
 SaveResult gritty_golf_open_profile(gritty_golf_State *s, const char *player, const char *data_dir);
 
 /* One fixed step (ARC_DT = 1/60 s = one engine tick). `dt` is accepted for the contract: the engine always
- * advances exactly one tick. After gritty_golf_is_over() further calls do nothing. */
+ * advances exactly one tick. After gritty_golf_is_over() further calls do nothing. The step that clears a
+ * level (or improves a best) also saves the profile, like the engine's own autosave did. */
 void gritty_golf_step(gritty_golf_State *s, const ArcadeInput *in, float dt);
 bool gritty_golf_is_over(const gritty_golf_State *s);
 /* Engine score of the player's profile: 1000 per cleared level - 40 per best stroke - 2 per best second,
@@ -78,12 +84,12 @@ int gritty_golf_score(const gritty_golf_State *s);
 
 /* The score the hub should record when the player leaves NOW, whichever way they leave (Esc, a phone's Back,
  * the ending screen): the profile's score when it is above the best one already handed over, else 0 (nothing
- * new to record: a visit that cleared nothing and improved nothing leaves no row). The profile is saved by
- * the engine as it grows, so this is the only thing that has to happen when the player goes. The hand-over is
- * remembered in `<profile>.sent`, so a score is recorded once even if the app was killed before the player
- * got back to the hub: it goes in at the next visit. */
+ * new to record: a visit that cleared nothing and improved nothing leaves no row). The profile is saved as it
+ * grows (gritty_golf_step), so this is the only thing that has to happen when the player goes. The hand-over
+ * is remembered in the profile's line of the state file, so a score is recorded once even if the app was
+ * killed before the player got back to the hub: it goes in at the next visit. */
 int gritty_golf_score_to_send(const gritty_golf_State *s);
-/* The hub took that score: remember it (in memory, and on disk when there is a profile). */
+/* The hub took that score: remember it (in memory, and in the state file when there is a profile). */
 void gritty_golf_mark_sent(gritty_golf_State *s);
 void gritty_golf_show_splash(gritty_golf_State *s); /* interactive runs only: the 1.8 s title card */
 

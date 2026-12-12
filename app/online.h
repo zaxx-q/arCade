@@ -3,9 +3,10 @@
  * app/net.h. Without libcurl in the build (ARCADE_HAVE_CURL not set) everything here is a quiet no-op and
  * online_ready() stays false, so the Online tab explains that this build has no online support.
  *
- * Online scores are ON by default. To keep that honest, the first time the game runs (there is no online.cfg
- * yet) the player is told what is shared and where it goes, and can turn it off BEFORE anything is sent:
- * until online_answer_first_run() has been called, online_enabled() is false and nothing is queued or sent.
+ * Online scores are ON by default. To keep that honest, the first time the game runs (the state file has no
+ * "online" line yet) the player is told what is shared and where it goes, and can turn it off BEFORE anything
+ * is sent: until online_answer_first_run() has been called, online_enabled() is false and nothing is queued
+ * or sent.
  */
 #ifndef ARCADE_ONLINE_H
 #define ARCADE_ONLINE_H
@@ -21,12 +22,13 @@ bool online_ready(const AppState *app); /* this build can reach a server */
 bool online_enabled(
     const AppState *app);        /* ... and online scores are on (and the first-run notice is done) */
 const char *online_server(void); /* the address the player is told about (never blank) */
-/* The player's choice, saved in online.cfg. Turning it off also forgets every score still waiting to be sent.
+/* The player's choice, saved in the state file. Turning it off also forgets every score still waiting to be
+ * sent.
  */
 void online_set_enabled(AppState *app, bool on);
 
-/* True until the player has answered the first-run notice (no online.cfg yet, and a build that can go
- * online). */
+/* True until the player has answered the first-run notice (no "online" line in the state file yet, and a
+ * build that can go online). */
 bool online_first_run(const AppState *app);
 /* The answer: keep it on, or turn it off. Saved, so the notice is not shown again. */
 void online_answer_first_run(AppState *app, bool keep_on);

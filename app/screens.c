@@ -1242,7 +1242,7 @@ Screen screen_leaderboard(AppState *app) {
                 board = 0;
                 rebuild = true;
             } else if (g_lbv.mode == LV_CONSENT && arcade_key_pressed(KEY_ENTER)) {
-                online_set_enabled(app, true); /* the player's choice, remembered in online.cfg */
+                online_set_enabled(app, true); /* the player's choice, remembered in state.txt */
                 if (tab == 0 && app->game_count > 0)
                     tab = 1;
                 board = 1;

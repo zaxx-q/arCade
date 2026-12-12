@@ -8,6 +8,7 @@
 #include "arcade/str.h"
 #include "arcade_test.h"
 #include "beat_dodge_convert.h"
+#include "arcade/state.h"
 #include "beat_dodge_logic.h"
 
 #define TMP_SONG "arcade_test_song.tmp"
@@ -868,6 +869,14 @@ static void test_slide_control_scores_exactly_like_the_keys(void) {
     CHECK(played >= 3);
 }
 
+static void put_state_text(const char *text) {
+    FILE *fp = fopen(TMP_CONTROLS, "w");
+    if (fp != NULL) {
+        fputs(text, fp);
+        fclose(fp);
+    }
+}
+
 static void test_the_controls_file_round_trip_and_damage(void) {
     remove(TMP_CONTROLS);
     CHECK(!bd_controls_load(TMP_CONTROLS)); /* no file: the standard controls */
@@ -875,32 +884,34 @@ static void test_the_controls_file_round_trip_and_damage(void) {
     CHECK(bd_controls_load(TMP_CONTROLS));
     CHECK(bd_controls_save(TMP_CONTROLS, false));
     CHECK(!bd_controls_load(TMP_CONTROLS));
-    CHECK(bd_controls_save(TMP_CONTROLS, true)); /* replacing an existing file works too */
+    CHECK(bd_controls_save(TMP_CONTROLS, true)); /* replacing an existing line works too */
     CHECK(bd_controls_load(TMP_CONTROLS));
     FILE *tmp = fopen(TMP_CONTROLS ".tmp", "r"); /* the temporary file never stays behind */
     CHECK(tmp == NULL);
     if (tmp != NULL)
         fclose(tmp);
     /* anything but exactly "slide|1" is off: a damaged file must never take the keys away */
-    const char *bad[] = {"",          "\n",        "slide|0\n", "slide|10\n", "slide|1x\n",  "slide| 1\n",
-                         "SLIDE|1\n", "slide|2\n", "garbage",   "slide",      "\x01\x02\x03"};
+    const char *bad[] = {"",
+                         "\n",
+                         "beat_dodge|slide|0\n",
+                         "beat_dodge|slide|10\n",
+                         "beat_dodge|slide|1x\n",
+                         "beat_dodge|slide| 1\n",
+                         "beat_dodge|SLIDE|1\n",
+                         "beat_dodge|slide|2\n",
+                         "beat_dodge|garbage",
+                         "beat_dodge|slide",
+                         "beat_dodge|\x01\x02\x03",
+                         "slide|1\n", /* the line of the first version, without its owner: not ours */
+                         "other|slide|1\n"};
     for (size_t b = 0; b < sizeof(bad) / sizeof(bad[0]); b++) {
-        FILE *fp = fopen(TMP_CONTROLS, "w");
-        CHECK(fp != NULL);
-        if (fp == NULL)
-            break;
-        fputs(bad[b], fp);
-        fclose(fp);
+        put_state_text(bad[b]);
         CHECK(!bd_controls_load(TMP_CONTROLS));
     }
-    const char *good[] = {"slide|1", "slide|1\n", "slide|1\r\n"};
+    const char *good[] = {"beat_dodge|slide|1", "beat_dodge|slide|1\n", "beat_dodge|slide|1\r\n",
+                          "arcade|1\nonline|enabled|1\nbeat_dodge|slide|1\narcade|end\n"};
     for (size_t g = 0; g < sizeof(good) / sizeof(good[0]); g++) {
-        FILE *fp = fopen(TMP_CONTROLS, "w");
-        CHECK(fp != NULL);
-        if (fp == NULL)
-            break;
-        fputs(good[g], fp);
-        fclose(fp);
+        put_state_text(good[g]);
         CHECK(bd_controls_load(TMP_CONTROLS));
     }
     remove(TMP_CONTROLS);
@@ -1106,6 +1117,40 @@ static void test_every_shipped_song_is_playable(void) {
     CHECK(empty5_sum / (float)dodge_charts < 0.45f);
 }
 
+/* The state file is shared with the hub and the other games: saving the setting must leave their lines alone,
+ * and the file of the first version ("slide|1" in beat_dodge_controls.txt) must come across as it is. */
+static void test_the_setting_lives_in_the_shared_state_file(void) {
+    const char *old = "beat_dodge_controls_old_test.tmp";
+    put_state_text("arcade|1\nonline|enabled|0\nidentity|sometoken\nmaster_juggler|ANA|3\narcade|end\n");
+    CHECK(bd_controls_save(TMP_CONTROLS, true));
+    char out[64];
+    CHECK(arc_state_get(TMP_CONTROLS, "online", out, sizeof(out)));
+    CHECK_STR_EQ(out, "enabled|0");
+    CHECK(arc_state_get(TMP_CONTROLS, "identity", out, sizeof(out)));
+    CHECK_STR_EQ(out, "sometoken");
+    CHECK(arc_state_get(TMP_CONTROLS, "master_juggler", out, sizeof(out)));
+    CHECK_STR_EQ(out, "ANA|3");
+    CHECK(bd_controls_save(TMP_CONTROLS, false)); /* and again, the other way */
+    CHECK(!bd_controls_load(TMP_CONTROLS));
+    CHECK_EQ_INT(arc_state_scan(TMP_CONTROLS, BD_STATE_OWNER, NULL, NULL), 1); /* one line, not two */
+    CHECK(arc_state_get(TMP_CONTROLS, "online", out, sizeof(out)));
+
+    remove(TMP_CONTROLS);
+    FILE *fp = fopen(old, "w"); /* what the first version wrote */
+    CHECK(fp != NULL);
+    if (fp == NULL)
+        return;
+    fputs("slide|1\n", fp);
+    fclose(fp);
+    CHECK(arc_state_import(TMP_CONTROLS, BD_STATE_OWNER, old));
+    CHECK(bd_controls_load(TMP_CONTROLS));
+    FILE *gone = fopen(old, "r");
+    CHECK(gone == NULL); /* moved: the old file is deleted */
+    if (gone != NULL)
+        fclose(gone);
+    remove(TMP_CONTROLS);
+}
+
 static void test_monkey_is_safe(void) {
     beat_dodge_init(&g_s, 2);
     ArcadeMonkey m;
@@ -1306,6 +1351,7 @@ int main(void) {
     RUN(test_the_drawn_player_glides_but_the_rules_do_not_wait);
     RUN(test_slide_control_scores_exactly_like_the_keys);
     RUN(test_the_controls_file_round_trip_and_damage);
+    RUN(test_the_setting_lives_in_the_shared_state_file);
     RUN(test_sync_only_fixes_large_drift);
     RUN(test_beat_event_fires_once_per_beat);
     RUN(test_song_to_synth_uses_beats_not_seconds);

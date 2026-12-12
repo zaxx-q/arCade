@@ -34,10 +34,10 @@ typedef struct AppState {
     int last_best; /* that best score: higher than last_result.score after a worse run */
     bool last_improved; /* the last result is a new personal best in its table */
     unsigned launch_counter;
-    LbnClient lbn;             /* the online leaderboard: outbox, cache, retries (about 26 KB) */
-    bool online_ready;         /* this build can reach a server (libcurl found, address accepted) */
-    bool online_first_run;     /* online scores are on by default: the player has not been told yet */
-    char online_cfg_path[600]; /* online.cfg: the player's choice */
+    LbnClient lbn;         /* the online leaderboard: outbox, cache, retries (about 26 KB) */
+    bool online_ready;     /* this build can reach a server (libcurl found, address accepted) */
+    bool online_first_run; /* online scores are on by default: the player has not been told yet */
+    char state_path[600];  /* state.txt: everything the hub and the games remember but the scores */
 } AppState;
 
 /* main.c */
