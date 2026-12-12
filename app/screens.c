@@ -375,7 +375,8 @@ static void draw_scrollbar(const AppState *app, int first, int panel_bottom) {
 static void draw_menu_view(const AppState *app, int first, float t) {
     gfx_backdrop(t);
     backdrop_draw(0.9f);
-    backdrop_vault_draw(app->archive_open, t);
+    if (app->deferred_count > 0) /* the tub's lock only means something while games are parked behind it */
+        backdrop_vault_draw(app->archive_open, t);
     draw_title(NULL);
     draw_player(app);
     draw_switch(CheckCollisionPointRec(GetMousePosition(), switch_rect()));
@@ -1363,8 +1364,8 @@ const char *screens_preview_name(int which) {
                                                      "hub_name_back",
                                                      "hub_menu",
                                                      "hub_menu_sandbox",
-                                                     "hub_archive",
-                                                     "hub_archive_end",
+                                                     "hub_parked",
+                                                     "hub_parked_end",
                                                      "hub_result",
                                                      "hub_leaderboard",
                                                      "hub_leaderboard_board",
@@ -1402,8 +1403,8 @@ void screens_draw_preview(AppState *app, int which, float t) {
     }
     case PREVIEW_MENU:
     case PREVIEW_MENU_SANDBOX:
-    case PREVIEW_ARCHIVE:
-    case PREVIEW_ARCHIVE_END:
+    case PREVIEW_PARKED:
+    case PREVIEW_PARKED_END:
         g_panel_h = 0.0f; /* draw at the final height: previews do not animate */
         draw_menu_view(app, first_for(app, 0), t);
         break;

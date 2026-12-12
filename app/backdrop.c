@@ -1,9 +1,9 @@
 /* The live scene behind the hub screens. Two scenes share the slot (see app.h):
  *
  *  - the city (default): the whole Synthwave City game running as a guest of the hub, through the small API
- * in deferred/synthwave_city/synthwave_city_session.h. A drone tour flies it by itself; when the menu hides,
+ * in games/synthwave_city/synthwave_city_session.h. A drone tour flies it by itself; when the menu hides,
  *    the player flies it instead;
- *  - the sand: a falling-sand animation (core/sandbox, same engine as deferred/sandbox). It also holds the
+ *  - the sand: a falling-sand animation (core/sandbox, same engine as games/sandbox). It also holds the
  *    "vault": a stone basin on the right. Fill it with sand or water and it opens, which unlocks the archive
  * of deferred games on the menu (rules: core/vault, docs: docs/DEFERRED.md).
  *

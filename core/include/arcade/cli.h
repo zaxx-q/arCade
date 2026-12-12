@@ -8,7 +8,7 @@ typedef struct CliOptions {
     bool show_help;
     bool show_version;
     bool list_games;
-    bool show_all;         /* --all: the hub archive (games in deferred/) is open from the start */
+    bool show_all;         /* --all: games parked in deferred/ (if any) are on the menu from the start */
     bool show_licenses;    /* --licenses: print the license and third-party notices (built in) and exit */
     bool smoke;            /* --smoke <id|all>: headless-style automated run */
     char smoke_target[48]; /* game id or "all" */

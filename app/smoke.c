@@ -45,10 +45,10 @@ static void sample_online(AppState *app) {
     }
 }
 
-/* Renders each hub screen (name, menu, archive, result, leaderboard) with sample data, so CI and the README
- * screenshots cover the hub UI too. Most of them show the default backdrop (the city); one shows the menu on
- * the sand with the vault, and one shows the menu hidden while the player flies. Returns the number of failed
- * screenshots. */
+/* Renders each hub screen (name, menu, parked games, result, leaderboard) with sample data, so CI and the
+ * README screenshots cover the hub UI too. Most of them show the default backdrop (the city); one shows the
+ * menu on the sand with the vault, and one shows the menu hidden while the player flies. Returns the number
+ * of failed screenshots. */
 static int run_hub_previews(const CliOptions *opt, AppState *app, const char *data_dir,
                             const char *assets_dir, int *ran) {
     static const char *const names[] = {"Ana", "Budi", "Citra", "Dewi", "Eko", "Fajar", "Gita"};
@@ -101,12 +101,14 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
             continue;
         backdrop_set_mode(which == PREVIEW_MENU_SANDBOX ? BACKDROP_SANDBOX : BACKDROP_CITY);
         backdrop_set_flying(which == PREVIEW_FLY);
-        if (which == PREVIEW_ARCHIVE) { /* from here on the vault is open, as if the player had filled it */
-            app_open_archive(app);
-            backdrop_vault_open_now();
+        if (which ==
+            PREVIEW_PARKED) { /* nothing is parked for real: the last four stand in, for the divider */
+            app->listed_count = app->game_count - 4;
+            app->deferred_count = 4;
+            app->archive_open = true;
             app->archive_toast = 3.0f;
         }
-        if (which == PREVIEW_ARCHIVE_END)
+        if (which == PREVIEW_PARKED_END)
             app->selected = app->game_count - 1;
         if (which == PREVIEW_RESULT)
             app->selected = 1 < app->game_count ? 1 : 0;
@@ -140,6 +142,12 @@ static int run_hub_previews(const CliOptions *opt, AppState *app, const char *da
             arcade_frame_begin();
             screens_draw_preview(app, which, t);
             arcade_frame_end();
+        }
+        if (which == PREVIEW_PARKED_END) { /* back to the real list for the screens that follow */
+            app->listed_count = app->game_count;
+            app->deferred_count = 0;
+            app->archive_toast = 0.0f;
+            app->selected = 1 < app->game_count ? 1 : 0;
         }
         bool ok = arcade_screenshot_ok();
         printf("SMOKE %-14s frames<=%d screenshot=%s -> %s\n", screens_preview_name(which), ctx.max_frames,
@@ -181,7 +189,7 @@ static int run_vault_check(const CliOptions *opt, int *ran) {
 /* End-to-end check of who holds the city's camera, through the same calls the menu makes: (1) an idle hub
  * keeps the drone flying for a long time; (2) a player who takes the camera and holds W leaves the tour; (3)
  * giving the camera back (Esc) puts the drone in charge again; (4) the same when the backdrop is switched to
- * the sand and back while flying; (5) the archive lists Synthwave City too, so it can be started on its own
+ * the sand and back while flying; (5) the menu lists Synthwave City too, so it can be started on its own
  * while the backdrop's copy exists: afterwards the backdrop must still draw (the two share the renderer's
  * textures). Returns 1 if a check failed. */
 static int run_city_check(const CliOptions *opt, AppState *app, const char *data_dir, const char *assets_dir,

@@ -166,7 +166,7 @@ Jalankan pengecekan ini untuk memverifikasi setiap layer proyek di lokal:
 | Cek format                   | `bash tools/format.sh --check`                                       | `format: OK`                                   |
 | Perhitungan versi            | `bash tools/tests/test_next_version.sh`                              | `21 passed, 0 failed`                          |
 | Tool scaffolding game        | `bash tools/tests/test_new_game.sh`                                  | `new_game test: OK`                            |
-| Registry game di hub         | `build/dev/bin/arCade --list` dan `--list --all`                     | 5 game di menu; 18 dengan `--all` (13 deferred) |
+| Registry game di hub         | `build/dev/bin/arCade --list` dan `--list --all`                     | 18 game di menu; `--all` sama (tidak ada yang diparkir) |
 | Smoke run headless           | `build/headless/bin/arCade --smoke all --frames 300 --out smoke-out` | 18 baris game berakhir `-> OK`, preview hub dan `hub_vault` OK, PNG ter-ekspor |
 
 ### Jalur Continuous Integration (CI)
@@ -194,7 +194,7 @@ Jalankan pengecekan ini untuk memverifikasi setiap layer proyek di lokal:
 - [x] Pipeline rilis otomatis dengan packaging lintas platform dan artifact screenshot (`v0.1.1`).
 - [x] Port 8 game dari proyek saudara `simple-games` (hanya aturan, tanpa aset): `post_it`, `master_juggler`, `bw_reflex`, `different_color`, `spike_dart`, `loop_lap`, `tower_stacker`, `new_star`, lengkap dengan unit test, front-end, dan `GAME.md`.
 - [x] Port `synthwave_city` dari proyek web Synthwave_City: rencana kota dan lagu dicocokkan angka demi angka dengan versi TypeScript, tampilan 3D rlgl tanpa shader, lengkap dengan unit test, front-end, dan `GAME.md`.
-- [x] Hub memakai Synthwave City sebagai latar belakang hidup di belakang menu (klik latar belakang untuk bermain, `Esc` kembali ke menu, tombol kecil/`B` menukar ke sandbox dengan vault); game-nya dipindah ke `deferred/` dan dipanggil lewat `synthwave_city_session.h`.
+- [x] Hub memakai Synthwave City sebagai latar belakang hidup di belakang menu (klik latar belakang untuk bermain, `Esc` kembali ke menu, tombol kecil/`B` menukar ke sandbox dengan bak batu); game-nya ada di `games/synthwave_city` dan dipanggil lewat `synthwave_city_session.h`.
 
 ### Fase 2: Polish Game & Mekanik (Sedang Berjalan)
 
@@ -202,29 +202,29 @@ Jalankan pengecekan ini untuk memverifikasi setiap layer proyek di lokal:
 
 | Game (`id`)   | Folder                 | Pemilik                    | Status                                                                     |
 | ------------- | ---------------------- | -------------------------- | -------------------------------------------------------------------------- |
-| Time Shooter  | `deferred/time_shooter/`  | Member 1                   | Jalan (slow-motion + Stasis, 4 jenis musuh, wave, amunisi, pickup, combo)  |
-| Echo Maze     | `deferred/echo_maze/`     | Member 2                   | Jalan (6 level, sonar dengan baterai, pemburu yang mendengar ping, nyawa)  |
-| Laser Mirrors | `deferred/laser_mirrors/` | Member 3                   | Jalan (kampanye 12 level, par per level; solver membuktikan satu solusi per level) |
-| Ghost Loop    | `deferred/ghost_loop/`    | Member 4                   | Jalan (kampanye 6 level: dinding, banyak pad dan pintu, relay antar ghost; tanpa celah, dibuktikan flood fill) |
+| Time Shooter  | `games/time_shooter/`  | Member 1                   | Jalan (slow-motion + Stasis, 4 jenis musuh, wave, amunisi, pickup, combo)  |
+| Echo Maze     | `games/echo_maze/`     | Member 2                   | Jalan (6 level, sonar dengan baterai, pemburu yang mendengar ping, nyawa)  |
+| Laser Mirrors | `games/laser_mirrors/` | Member 3                   | Jalan (kampanye 12 level, par per level; solver membuktikan satu solusi per level) |
+| Ghost Loop    | `games/ghost_loop/`    | Member 4                   | Jalan (kampanye 6 level: dinding, banyak pad dan pintu, relay antar ghost; tanpa celah, dibuktikan flood fill) |
 | Beat Dodge & Catch | `games/beat_dodge/` | Member 5                | Jalan (dua mode, Dodge dan Catch, dipilih di layar pilih lagu; lagu dari MIDI, ribbon, close call, combo, health, musik sintesis, 3 kesulitan) |
-| Absorb & Grow | `deferred/absorb_grow/`   | Member 6 (+ editor laporan) | Jalan (dunia tak berujung dengan zoom, 6 jenis blob, 5 tahap, Maw, duri, dash) |
-| Sort It       | `deferred/sort_it/`       | Leader                     | Jalan (3 ronde, par dan benchmark algoritma)                               |
-| Sandbox       | `deferred/sandbox/`       | Leader                     | Jalan (falling-sand 34 elemen dengan suhu, ledakan dari percikan, uranium yang meleleh lalu kritis, dan lava yang membatu; engine-nya jalankan background menu)        |
-| Post It       | `deferred/post_it/`       | Leader                     | Jalan (miring dunia lewat mouse, gulusan post-it, virus, jeda)             |
-| Master Juggler | `deferred/master_juggler/` | Leader                     | Jalan (trampolin, level 1..32, 3 nyawa, lanjut dari level terakhir)        |
-| BW Reflex     | `deferred/bw_reflex/`     | Leader                     | Jalan (balik warna dasar, kecepatan naik tiap cocok)                       |
+| Absorb & Grow | `games/absorb_grow/`   | Member 6 (+ editor laporan) | Jalan (dunia tak berujung dengan zoom, 6 jenis blob, 5 tahap, Maw, duri, dash) |
+| Sort It       | `games/sort_it/`       | Leader                     | Jalan (3 ronde, par dan benchmark algoritma)                               |
+| Sandbox       | `games/sandbox/`       | Leader                     | Jalan (falling-sand 34 elemen dengan suhu, ledakan dari percikan, uranium yang meleleh lalu kritis, dan lava yang membatu; engine-nya jalankan background menu)        |
+| Post It       | `games/post_it/`       | Leader                     | Jalan (miring dunia lewat mouse, gulusan post-it, virus, jeda)             |
+| Master Juggler | `games/master_juggler/` | Leader                     | Jalan (trampolin, level 1..32, 3 nyawa, lanjut dari level terakhir)        |
+| BW Reflex     | `games/bw_reflex/`     | Leader                     | Jalan (balik warna dasar, kecepatan naik tiap cocok)                       |
 | A Different Color | `games/different_color/` | Leader                     | Jalan (dua papan warna acak, timer 30 detik)                               |
-| Spike Dart    | `deferred/spike_dart/`    | Leader                     | Jalan (lempar paku, orbit, hitbox = segitiga yang digambar, batas 64)      |
+| Spike Dart    | `games/spike_dart/`    | Leader                     | Jalan (lempar paku, orbit, hitbox = segitiga yang digambar, batas 64)      |
 | Loop Lap      | `games/loop_lap/`      | Leader                     | Jalan (rem/biasa/gas, musuh bergabung per lap, ukuran & kecepatan acak)    |
 | Synthwave City | `games/synthwave_city/` | Leader                    | Jalan (terbang bebas atau tur di kota neon prosedural; port C dari Synthwave_City, MIT) |
-| Tower Stacker | `deferred/tower_stacker/` | Leader                     | Jalan (langkah 5 px, potong, scroll, bar dari kiri/kanan acak, zoom akhir, tap untuk lanjut) |
-| New Star      | `deferred/new_star/`      | Leader                     | Jalan (layar gelap, bintang baru, batas waktu dari bintang ke-10)          |
+| Tower Stacker | `games/tower_stacker/` | Leader                     | Jalan (langkah 5 px, potong, scroll, bar dari kiri/kanan acak, zoom akhir, tap untuk lanjut) |
+| New Star      | `games/new_star/`      | Leader                     | Jalan (layar gelap, bintang baru, batas waktu dari bintang ke-10)          |
 | Gritty Golf   | `games/gritty_golf/`   | zaxx-q (upstream), integrasi ke arCade | Jalan (25 level, progres tersimpan; engine disalin ke `gg/`, lihat `gg/VENDORED.md`) |
 
 Setiap pemilik game mengubah placeholder miliknya menjadi game yang utuh:
 
-1. Baca `games/<id>/GAME.md` (atau `deferred/<id>/GAME.md` untuk game yang ditunda; strukturnya sama) -> "Langkah implementasi (Implementation steps)". Bagian "Prioritas dari diskusi tim" di dalamnya berisi daftar pekerjaan yang sudah dibahas.
-2. Cari `TODO(<owner>)`: `grep -rn "TODO(" games deferred core app`.
+1. Baca `games/<id>/GAME.md` -> "Langkah implementasi (Implementation steps)". Bagian "Prioritas dari diskusi tim" di dalamnya berisi daftar pekerjaan yang sudah dibahas.
+2. Cari `TODO(<owner>)`: `grep -rn "TODO(" games core app`.
 3. Ikuti aturan test-driven: tulis dulu unit test di `games/<id>/tests/`, implementasikan logic murninya di `games/<id>/<id>_logic.c`, baru perbarui tampilannya di `games/<id>/<id>_game.c`.
 4. Jaga `GAME.md` (pseudocode, flowchart, tabel konsep kuliah) tetap sinkron dengan implementasinya.
 

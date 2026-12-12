@@ -30,7 +30,9 @@ static int sort_games(const GameDef *const *src, int n, const GameDef **dst, int
     return count;
 }
 
-/* The menu starts with only the games from games/; the ones from deferred/ wait in app->deferred. */
+/* The menu starts with the games from games/. Games parked in deferred/ (none, normally: every game lives in
+ * games/) wait in app->deferred until `--all` appends them. With nothing parked there is nothing to wait
+ * for: the menu already lists every game from the start. */
 void app_sort_games(AppState *app) {
     app->game_count =
         sort_games(g_arcade_games, g_arcade_game_count, app->games, (int)ARC_ARRAY_LEN(app->games));
@@ -38,9 +40,11 @@ void app_sort_games(AppState *app) {
     app->deferred_count = sort_games(g_arcade_deferred, g_arcade_deferred_count, app->deferred,
                                      (int)ARC_ARRAY_LEN(app->deferred));
     app->archive_open = false;
+    if (app->deferred_count == 0)
+        app_open_archive(app); /* nothing is hidden: the whole list is open from the start */
 }
 
-/* Unlocks the archive: the deferred games join the end of the menu (and of the leaderboard tabs). */
+/* Opens the archive: the deferred games join the end of the menu (and of the leaderboard tabs). */
 void app_open_archive(AppState *app) {
     if (app->archive_open)
         return;
@@ -97,7 +101,7 @@ static int list_games(bool include_deferred) {
             const GameDef *g = app.deferred[i];
             printf("%-14s %-22s %s  [deferred]\n", g->id, g->title, g->tagline);
         }
-    if (include_deferred)
+    if (include_deferred && app.deferred_count > 0)
         printf("%d game(s), %d of them deferred\n", app.listed_count + app.deferred_count,
                app.deferred_count);
     else
@@ -143,10 +147,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     backdrop_init((unsigned)time(NULL));
-    if (opt.show_all) { /* --all: the archive is open from the start, no need to fill the vault */
+    if (opt.show_all) /* --all: games parked in deferred/ (if any) are on the menu from the start */
         app_open_archive(&app);
-        backdrop_vault_open_now();
-    }
 
     if (online_first_run(&app)) /* on by default: tell the player what is shared, before anything is sent */
         screen_online_first_run(&app);

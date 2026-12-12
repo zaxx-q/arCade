@@ -9,7 +9,7 @@ err() { echo "ERROR: $*"; errors=$((errors + 1)); }
 code_lines() { sed -e 's://.*$::' -e 's:/\*.*\*/::g' "$1" | grep -nvE '^[[:space:]]*(\*|/\*)' || true; }
 
 # ---- 1. every game folder follows the contract -------------------------------------------------
-# games/<id> are listed on the hub menu, deferred/<id> are parked: both follow the same contract.
+# games/<id> are listed on the hub menu, deferred/<id> (none, normally) are parked: same contract.
 games=0
 for dir in games/*/ deferred/*/; do
   [ -d "$dir" ] || continue
@@ -42,6 +42,7 @@ for dir in games/*/ deferred/*/; do
 done
 # the same id in both folders would collide in CMake: fail with a readable message instead
 for dir in deferred/*/; do
+  [ -d "$dir" ] || continue # deferred/ is empty: nothing is parked
   [ -d "games/$(basename "$dir")" ] && err "$(basename "$dir") exists in both games/ and deferred/: keep one"
 done
 [ "$games" -gt 0 ] || err "no games found in games/ or deferred/"

@@ -20,9 +20,9 @@ typedef struct AppState {
     const GameDef *games[64]; /* menu rows: games/ sorted by order then id, then (archive open) deferred/ */
     int game_count;           /* rows currently on the menu */
     int listed_count;         /* how many leading rows come from games/; the rest are the archive */
-    const GameDef *deferred[64]; /* games parked in deferred/, sorted the same way */
+    const GameDef *deferred[64]; /* games parked in deferred/ (normally none), sorted the same way */
     int deferred_count;
-    bool archive_open;        /* the vault was filled (or --all): deferred games are appended to the menu */
+    bool archive_open;        /* parked games are on the menu: --all, or there are none to wait for */
     float archive_toast;      /* seconds left of the "archive opened" message */
     int selected;             /* menu selection */
     const GameDef *launch;    /* game to start in SCR_LAUNCH */
@@ -41,8 +41,8 @@ typedef struct AppState {
 } AppState;
 
 /* main.c */
-void app_sort_games(
-    AppState *app); /* fills games[] from games/ and deferred[] from deferred/ (archive closed) */
+void app_sort_games(AppState *app);   /* fills games[] from games/ and deferred[] from deferred/; the archive
+                                         is open at once when deferred/ holds nothing */
 void app_open_archive(AppState *app); /* appends the deferred games to the menu; safe to call twice */
 /* Every registered game, listed first and then deferred (smoke runs and --list --all). Returns how many. */
 int app_all_games(const AppState *app, const GameDef **out, int cap);
@@ -58,10 +58,10 @@ void screen_online_first_run(AppState *app); /* once, before the first screen, i
 typedef enum ScreenPreview {
     PREVIEW_NAME,         /* the first start ever: an empty field, a name is required */
     PREVIEW_NAME_BACK,    /* a later start: the field holds the name of last time */
-    PREVIEW_MENU,         /* archive closed: only the games from games/ */
-    PREVIEW_MENU_SANDBOX, /* the same menu on the sand backdrop, with the vault */
-    PREVIEW_ARCHIVE,      /* archive open, top of the list */
-    PREVIEW_ARCHIVE_END,  /* archive open, scrolled to the last game */
+    PREVIEW_MENU,         /* every game is listed from the start (top of the list) */
+    PREVIEW_MENU_SANDBOX, /* the same menu on the sand backdrop, with the tub */
+    PREVIEW_PARKED, /* the last games shown as parked in deferred/ (--all): the divider, top of the list */
+    PREVIEW_PARKED_END, /* ... scrolled to the last game */
     PREVIEW_RESULT,
     PREVIEW_LEADERBOARD,
     PREVIEW_LEADERBOARD_BOARD, /* a game's tab on one of its boards (needs scores saved under boards) */
@@ -80,7 +80,7 @@ const char *screens_preview_name(int which);
 void screens_draw_preview(AppState *app, int which, float t);
 
 /* backdrop.c: the live scene drawn behind the hub screens. Two scenes share the slot:
- *   BACKDROP_CITY    the whole Synthwave City game (a guest session, see deferred/synthwave_city): a drone
+ *   BACKDROP_CITY    the whole Synthwave City game (a guest session, see games/synthwave_city): a drone
  * tour flies it behind the menu, and the player can take the camera and play it. The default.
  *   BACKDROP_SANDBOX the falling-sand toy, with the vault that opens the archive.
  * Only the scene that is shown runs; the other one waits where it was. */

@@ -1,6 +1,6 @@
 # Mengembangkan sandbox
 
-Engine falling-sand dibagi menjadi beberapa file supaya tiap file tetap mudah dibaca. Engine ini dipakai oleh background hub dan oleh `deferred/sandbox`.
+Engine falling-sand dibagi menjadi beberapa file supaya tiap file tetap mudah dibaca. Engine ini dipakai oleh background hub dan oleh `games/sandbox`.
 
 | File | Isinya |
 |------|--------|
@@ -110,7 +110,7 @@ Suhu lava menentukan hampir semuanya (`sandbox_heat.c`, `sandbox_color.c`, `sand
 4. Kalau elemen punya perilaku khusus, tambahkan satu `case` di `sandbox_react()` (`sandbox_react.c`). Kalau butuh ingatan per sel, pakai `aux` dan tulis artinya di komentar di bagian atas file itu. Kalau butuh tampilan khusus (menyala, berkedip), tambahkan `case` di `sandbox_pixel()` (`sandbox_color.c`).
 5. Satu test di `tests/test_sandbox.c`.
 
-Palet di layar, tombol `[` `]`, scroll mouse, dan klik pada palet mengenali elemen baru otomatis. Palet punya 40 slot (4 baris x 10); kalau elemen yang terlihat lebih banyak dari itu, ubah `SBX_PAL_COLS`/`SBX_PAL_ROWS` di `deferred/sandbox/sandbox_logic.h`.
+Palet di layar, tombol `[` `]`, scroll mouse, dan klik pada palet mengenali elemen baru otomatis. Palet punya 40 slot (4 baris x 10); kalau elemen yang terlihat lebih banyak dari itu, ubah `SBX_PAL_COLS`/`SBX_PAL_ROWS` di `games/sandbox/sandbox_logic.h`.
 
 Aturan yang perlu diingat:
 - Engine tetap murni dan deterministik: hanya pakai `sb->rng` lewat `sandbox_chance()` / `sandbox_rand()`, jangan `rand()` atau waktu.
