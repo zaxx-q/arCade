@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "arcade/playfield.h"
+#include "arcade/state.h"
 #include "arcade/str.h"
 
 #define MJ_BAR_HIT_HALF_W 60.0f /* |ball.x - bar.x| < 60 bounces                          */
@@ -244,7 +245,7 @@ int master_juggler_score(const master_juggler_State *s) {
     return s->best;
 }
 
-/* ---- saved progress file ("player|level" lines) --------------------------------------------------- */
+/* ---- saved progress: the "master_juggler" lines of the state file, "player|level" each ------------- */
 
 typedef struct MjProgress {
     char name[MJ_NAME_LEN];
@@ -262,30 +263,38 @@ static void progress_key(char *dst, size_t size, const char *player) {
     dst[j] = '\0';
 }
 
-/* Reads every valid line into rows. Malformed lines (no '|', level not a number in 1..32) are skipped, so
- * a hand-edited or damaged file can never crash the game. Returns the number of rows (0 if no file). */
-static int progress_read(const char *path, MjProgress *rows, int max) {
-    FILE *fp = fopen(path, "r");
-    if (fp == NULL)
-        return 0;
-    int n = 0;
+typedef struct ProgressRows {
+    MjProgress *rows;
+    int n;
+    int max;
+} ProgressRows;
+
+/* One line of the game: malformed ones (no '|', level not a number in 1..32) are skipped, so a hand-edited
+ * or damaged file can never crash the game. */
+static void progress_line(const char *text, void *user) {
+    ProgressRows *p = user;
+    if (p->n >= p->max)
+        return;
     char line[128];
-    while (n < max && fgets(line, sizeof(line), fp) != NULL) {
-        char *bar = strchr(line, '|');
-        if (bar == NULL || bar == line)
-            continue;
-        *bar = '\0';
-        char *end = NULL;
-        long level = strtol(bar + 1, &end, 10);
-        bool ends_ok = *end == '\n' || *end == '\r' || *end == '\0';
-        if (end == bar + 1 || !ends_ok || level < 1 || level > MJ_MAX_LEVEL)
-            continue;
-        arc_strlcpy(rows[n].name, line, sizeof(rows[n].name));
-        rows[n].level = (int)level;
-        n++;
-    }
-    fclose(fp);
-    return n;
+    arc_strlcpy(line, text, sizeof(line));
+    char *bar = strchr(line, '|');
+    if (bar == NULL || bar == line)
+        return;
+    *bar = '\0';
+    char *end = NULL;
+    long level = strtol(bar + 1, &end, 10);
+    if (end == bar + 1 || *end != '\0' || level < 1 || level > MJ_MAX_LEVEL)
+        return;
+    arc_strlcpy(p->rows[p->n].name, line, sizeof(p->rows[p->n].name));
+    p->rows[p->n].level = (int)level;
+    p->n++;
+}
+
+/* Every valid line into rows. Returns the number of rows (0 if there is no file). */
+static int progress_read(const char *path, MjProgress *rows, int max) {
+    ProgressRows p = {rows, 0, max};
+    arc_state_scan(path, MJ_STATE_OWNER, progress_line, &p);
+    return p.n;
 }
 
 int master_juggler_progress_load(const char *path, const char *player) {
@@ -297,6 +306,17 @@ int master_juggler_progress_load(const char *path, const char *player) {
         if (arc_stricmp(rows[i].name, key) == 0)
             return rows[i].level;
     return 1; /* nothing saved: start from scratch */
+}
+
+static bool emit_progress(ArcStateWriter *w, void *user) {
+    const ProgressRows *p = user;
+    char line[64];
+    for (int i = 0; i < p->n; i++) {
+        snprintf(line, sizeof(line), "%s|%d", p->rows[i].name, p->rows[i].level);
+        if (!arc_state_put(w, line))
+            return false;
+    }
+    return true;
 }
 
 bool master_juggler_progress_save(const char *path, const char *player, int level) {
@@ -319,16 +339,8 @@ bool master_juggler_progress_save(const char *path, const char *player, int leve
     }
     rows[at].level = arc_clampi(level, 1, MJ_MAX_LEVEL);
 
-    /* write a temporary file first and then replace the real one, so a crash never leaves half a file */
-    char tmp[600];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *fp = fopen(tmp, "w");
-    if (fp == NULL)
-        return false;
-    for (int i = 0; i < n; i++)
-        fprintf(fp, "%s|%d\n", rows[i].name, rows[i].level);
-    if (fclose(fp) != 0)
-        return false;
-    remove(path); /* Windows rename() fails when the target already exists */
-    return rename(tmp, path) == 0;
+    /* only this game's lines are replaced; the state file takes care of the temp file and of everyone else's
+     */
+    ProgressRows all = {rows, n, n};
+    return arc_state_store(path, MJ_STATE_OWNER, emit_progress, &all);
 }

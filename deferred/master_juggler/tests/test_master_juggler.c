@@ -1,6 +1,7 @@
 #include <stdio.h>
 
 #include "arcade/playfield.h"
+#include "arcade/state.h"
 #include "arcade_test.h"
 #include "master_juggler_logic.h"
 
@@ -570,15 +571,8 @@ static void test_progress_file_round_trip(void) {
     CHECK(master_juggler_progress_save(TMP_FILE, "ANA", 9)); /* updates, does not duplicate */
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "ANA"), 9);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "BUDI"), 3);
-    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "CARA"), 1); /* unknown player */
-    FILE *fp = fopen(TMP_FILE, "r");
-    CHECK(fp != NULL);
-    int lines = 0;
-    char buf[128];
-    while (fgets(buf, sizeof(buf), fp) != NULL)
-        lines++;
-    fclose(fp);
-    CHECK_EQ_INT(lines, 2); /* one line per player */
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "CARA"), 1);       /* unknown player */
+    CHECK_EQ_INT(arc_state_scan(TMP_FILE, MJ_STATE_OWNER, NULL, NULL), 2); /* one line per player */
     remove(TMP_FILE);
 }
 
@@ -606,16 +600,16 @@ static void test_progress_levels_are_clamped(void) {
 
 /* A damaged or hand-edited file must never crash the game: bad lines are skipped, good ones kept. */
 static void test_progress_file_ignores_bad_lines(void) {
-    write_text("no separator here\n"
-               "|5\n"      /* empty name */
-               "BAD|abc\n" /* level not a number */
-               "ZERO|0\n"  /* out of range */
-               "HUGE|33\n" /* out of range */
-               "NEG|-4\n"
-               "TRAIL|7x\n" /* trailing junk */
-               "GOOD|12\n"
+    write_text("master_juggler|no separator here\n"
+               "master_juggler||5\n"      /* empty name */
+               "master_juggler|BAD|abc\n" /* level not a number */
+               "master_juggler|ZERO|0\n"  /* out of range */
+               "master_juggler|HUGE|33\n" /* out of range */
+               "master_juggler|NEG|-4\n"
+               "master_juggler|TRAIL|7x\n" /* trailing junk */
+               "master_juggler|GOOD|12\n"
                "\n"
-               "LAST|4"); /* no final newline */
+               "master_juggler|LAST|4"); /* no final newline */
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "GOOD"), 12);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "LAST"), 4);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "BAD"), 1);
@@ -630,9 +624,10 @@ static void test_progress_file_ignores_bad_lines(void) {
     /* a very long line and binary junk */
     FILE *fp = fopen(TMP_FILE, "wb");
     CHECK(fp != NULL);
+    fputs("master_juggler|", fp);
     for (int i = 0; i < 1000; i++)
         fputc('A', fp);
-    fputs("|5\n\x01\x02|\xff\nOK|2\n", fp);
+    fputs("|5\nmaster_juggler|\x01\x02|\xff\nmaster_juggler|OK|2\n", fp);
     fclose(fp);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "OK"), 2);
     remove(TMP_FILE);
@@ -648,6 +643,47 @@ static void test_progress_file_forgets_the_oldest_player_when_full(void) {
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "P69"), 1 + 69 % 30);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "P6"), 1 + 6 % 30);
     CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "P5"), 1); /* the oldest were dropped */
+    remove(TMP_FILE);
+}
+
+/* The state file is shared: saving progress leaves the lines of the hub and the other games alone. */
+static void test_progress_shares_the_state_file_with_the_other_owners(void) {
+    write_text("arcade|1\nonline|enabled|1\nidentity|sometoken\nbeat_dodge|slide|1\narcade|end\n");
+    CHECK(master_juggler_progress_save(TMP_FILE, "ANA", 6));
+    CHECK(master_juggler_progress_save(TMP_FILE, "BUDI", 2));
+    CHECK(master_juggler_progress_save(TMP_FILE, "ANA", 8));
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "ANA"), 8);
+    char out[64];
+    CHECK(arc_state_get(TMP_FILE, "online", out, sizeof(out)));
+    CHECK_STR_EQ(out, "enabled|1");
+    CHECK(arc_state_get(TMP_FILE, "identity", out, sizeof(out)));
+    CHECK_STR_EQ(out, "sometoken");
+    CHECK(arc_state_get(TMP_FILE, "beat_dodge", out, sizeof(out)));
+    CHECK_STR_EQ(out, "slide|1");
+    CHECK_EQ_INT(arc_state_scan(TMP_FILE, MJ_STATE_OWNER, NULL, NULL), 2);
+    remove(TMP_FILE);
+}
+
+/* The file of the first version ("name|level" lines in master_juggler_progress.txt) comes across as it is. */
+static void test_the_progress_file_of_the_first_version_is_moved_in(void) {
+    const char *old = "master_juggler_progress_old_test.tmp";
+    remove(TMP_FILE);
+    FILE *fp = fopen(old, "w");
+    CHECK(fp != NULL);
+    if (fp == NULL)
+        return;
+    fputs("ANA|7\nBUDI|3\nbad line\nCARA|99\n", fp);
+    fclose(fp);
+    CHECK(arc_state_import(TMP_FILE, MJ_STATE_OWNER, old));
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "ANA"), 7);
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "budi"), 3);
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "CARA"), 1); /* out of range stays ignored */
+    FILE *gone = fopen(old, "r");
+    CHECK(gone == NULL); /* moved: the old file is deleted */
+    if (gone != NULL)
+        fclose(gone);
+    CHECK(master_juggler_progress_save(TMP_FILE, "ANA", 9)); /* and the game carries on from there */
+    CHECK_EQ_INT(master_juggler_progress_load(TMP_FILE, "ANA"), 9);
     remove(TMP_FILE);
 }
 
@@ -767,6 +803,8 @@ int main(void) {
     RUN(test_progress_levels_are_clamped);
     RUN(test_progress_file_ignores_bad_lines);
     RUN(test_progress_file_forgets_the_oldest_player_when_full);
+    RUN(test_progress_shares_the_state_file_with_the_other_owners);
+    RUN(test_the_progress_file_of_the_first_version_is_moved_in);
     RUN(test_progress_save_fails_cleanly_for_a_bad_path);
     RUN(test_a_new_session_continues_where_the_last_one_ended);
     RUN(test_monkey_with_a_resumed_run_never_breaks_invariants);

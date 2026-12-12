@@ -5,6 +5,7 @@
 
 #include "arcade/gfx.h"
 #include "arcade/playfield.h"
+#include "arcade/state.h"
 #include "master_juggler_logic.h"
 
 /* ---- shared look: playfield panel, frame, rules in the left gutter ---- */
@@ -19,11 +20,12 @@ static void draw_frame(void) {
     DrawRectangleLinesEx(r, 2.0f, Fade(ARC_COL_CYAN, 0.5f));
 }
 
-/* <data_dir>/master_juggler_progress.txt (the hub's data folder may or may not end with a slash). */
-static void progress_path(const GameContext *ctx, char *out, size_t size) {
-    size_t n = strlen(ctx->data_dir);
-    bool slash = n == 0 || ctx->data_dir[n - 1] == '/' || ctx->data_dir[n - 1] == '\\';
-    snprintf(out, size, "%s%s%s", ctx->data_dir, slash ? "" : "/", MJ_PROGRESS_FILE);
+/* The progress lives in the state file; a progress file of the first version is moved into it once. */
+static void progress_path(const GameContext *ctx, char *state, size_t size) {
+    char old[600];
+    arc_state_path(ctx->data_dir, state, size);
+    arc_data_path(ctx->data_dir, MJ_PROGRESS_FILE, old, sizeof(old));
+    arc_state_import(state, MJ_STATE_OWNER, old); /* a no-op once it has been moved */
 }
 
 static Color stage_color(int stage) {

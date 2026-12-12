@@ -8,7 +8,7 @@ Scope: this folder only. Repo rules: `../../AGENTS.md`. Game contract: `../AGENT
 Master Juggler: keep balls bouncing on a trampoline that follows the pointer; 3 lives; score = highest level completed. The level reached is saved per player, so the next run continues from it. Rules and status: `GAME.md`.
 
 ## Key Files
-- `master_juggler_logic.[ch]`: pure rules (no raylib), state struct, `init/init_sized/step/is_over/score`, `resume`, and the `master_juggler_progress_*` file helpers
+- `master_juggler_logic.[ch]`: pure rules (no raylib), state struct, `init/init_sized/step/is_over/score`, `resume`, and the `master_juggler_progress_*` helpers (lines of the shared state file)
 - `master_juggler_game.c`: raylib loop + drawing + sounds + `game_master_juggler_def`
 - `tests/test_master_juggler.c`: unit tests (logic only)
 
@@ -32,7 +32,7 @@ Master Juggler: keep balls bouncing on a trampoline that follows the pointer; 3 
 - Follow the game contract in `../AGENTS.md` (loop pattern, determinism, fixed arrays, `finished` semantics).
 
 ## Security & safety
-- Only write under `ctx->data_dir`; read assets from `ctx->assets_dir`; validate any file you parse. This game keeps one small file, `master_juggler_progress.txt` (one `player|level` line per player), in `ctx->data_dir`; bad lines are skipped, the file is written via a temp file, and headless/smoke runs never touch it.
+- Only write under `ctx->data_dir`; read assets from `ctx->assets_dir`; validate any file you parse. This game keeps its progress as `master_juggler|player|level` lines (one per player) of the shared `<data_dir>/state.txt` (`arcade/state.h`: only this game's lines are replaced, the file is written via a temp file); the `master_juggler_progress.txt` of the first version is imported once; bad lines are skipped, and headless/smoke runs never touch the disk.
 - No art, sound, font or text from the original app may be added (all drawing is raylib shapes, all audio is `gfx_make_tone`).
 
 ## PR/commit checklist
